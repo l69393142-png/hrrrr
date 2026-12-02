@@ -1,0 +1,8 @@
+fastapi
+uvicorn[standard]
+herbie-data
+xarray
+cfgrib
+eccodes
+numpy
+pydantic
