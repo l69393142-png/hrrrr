@@ -91,7 +91,7 @@ FIELD_SPECS = {
     "mucape": {"group": "sfc", "pattern": r":CAPE:180-0 mb above ground:"},
     "mucin": {"group": "sfc", "pattern": r":CIN:180-0 mb above ground:"},
     "refc": {"group": "sfc", "pattern": r":REFC:"},
-    "precip": {"group": "sfc", "pattern": r":APCP:"},
+    "precip": {"group": "sfc", "pattern": r":APCP:", "model_patterns": {"ifs": r":tp:sfc:"}},
     "wind_sfc": {
         "group": "sfc", "pattern": r":(UGRD|VGRD):10 m",
         "model_patterns": {"ifs": r":(10u|10v):sfc:"}
@@ -149,23 +149,23 @@ FIELD_SPECS = {
         "group": "prs", "pattern": r":HGT:500 mb",
         "model_patterns": {"ifs": r":gh:500:pl:"}
     },
-    "t700": {"group": "prs", "pattern": r":TMP:700 mb"},
+    "t700": {"group": "prs", "pattern": r":TMP:700 mb", "model_patterns": {"ifs": r":t:700:pl:"}},
     "td700": {"group": "prs", "pattern": r":DPT:700 mb"},
     "rh850": {"group": "prs", "pattern": r":RH:850 mb"},
     "rh500": {"group": "prs", "pattern": r":RH:500 mb"},
-    "hgt700": {"group": "prs", "pattern": r":HGT:700 mb"},
-    "hgt300": {"group": "prs", "pattern": r":HGT:300 mb"},
-    "hgt250": {"group": "prs", "pattern": r":HGT:250 mb"},
+    "hgt700": {"group": "prs", "pattern": r":HGT:700 mb", "model_patterns": {"ifs": r":gh:700:pl:"}},
+    "hgt300": {"group": "prs", "pattern": r":HGT:300 mb", "model_patterns": {"ifs": r":gh:300:pl:"}},
+    "hgt250": {"group": "prs", "pattern": r":HGT:250 mb", "model_patterns": {"ifs": r":gh:250:pl:"}},
     "srh_0_1": {"group": "sfc", "pattern": r":HLCY:1000-0 m above ground"},
     "srh_0_3": {"group": "sfc", "pattern": r":HLCY:3000-0 m above ground"},
-    "pwat": {"group": "sfc", "pattern": r":PWAT:entire atmosphere"},
-    "gust": {"group": "sfc", "pattern": r":GUST:surface"},
+    "pwat": {"group": "sfc", "pattern": r":PWAT:entire atmosphere", "model_patterns": {"ifs": r":tcw:sfc:"}},
+    "gust": {"group": "sfc", "pattern": r":GUST:surface", "model_patterns": {"ifs": r":10fg:sfc:"}},
     "maxuphl_2_5": {"group": "sfc", "pattern": r":MXUPHL:5000-2000 m above ground"},
     "maxref_1km": {"group": "sfc", "pattern": r":MAXREF:1000 m above ground"},
     "snow_accum": {"group": "sfc", "pattern": r":ASNOW:surface"},
     "snow_depth": {"group": "sfc", "pattern": r":SNOD:surface"},
-    "vvel_700": {"group": "prs", "pattern": r":VVEL:700 mb"},
-    "vvel_500": {"group": "prs", "pattern": r":VVEL:500 mb"},
+    "vvel_700": {"group": "prs", "pattern": r":VVEL:700 mb", "model_patterns": {"ifs": r":w:700:pl:"}},
+    "vvel_500": {"group": "prs", "pattern": r":VVEL:500 mb", "model_patterns": {"ifs": r":w:500:pl:"}},
     "freezing_level": {"group": "prs", "pattern": r":HGT:0C isotherm"},
     # REFS probability product: neighborhood probabilities of parameter thresholds,
     # not tornado/hail/wind event probabilities.
@@ -367,6 +367,11 @@ def model_inventory(model: str, cycle: datetime, hour: int = 0):
     by_product = {}
     hour = normalize_forecast_hour(model, hour)
     for group, product in MODEL_CONFIG[model]["products"].items():
+        # IFS surface and pressure files share the "oper" stream name but
+        # are distinct GRIB files at 0.1-degree resolution.
+        if model == "ifs":
+            groups[group] = cached_inventory(model, cycle.isoformat(), hour, group)
+            continue
         if product not in by_product:
             by_product[product] = cached_inventory(
                 model,
@@ -719,7 +724,7 @@ def get_field(
     model: str = Query("hrrr"),
     field: str = Query(...),
     cycle: str = Query(...),
-    hour: int = Query(0, ge=0, le=84),
+    hour: int = Query(0, ge=0, le=384),
     stride: int = Query(5, ge=1, le=30),
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
 ):
