@@ -6,3 +6,4 @@ cfgrib
 eccodes
 numpy
 pydantic>=2.0
+pandas
