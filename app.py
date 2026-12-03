@@ -580,7 +580,7 @@ def root():
         "version": VERSION,
         "status": "online",
         "models": list(MODEL_CONFIG),
-        "endpoints": ["/status", "/model-status", "/health", "/catalog", "/field", "/point-consensus", "/forecast-consensus", "/sounding"],
+        "endpoints": ["/status", "/model-status", "/probability-status", "/health", "/catalog", "/field", "/point-consensus", "/forecast-consensus", "/sounding"],
     }
 
 
@@ -669,6 +669,30 @@ def build_model_status():
 def public_model_status():
     # Model availability metadata is public NOAA data; no API key is returned.
     return build_model_status()
+
+
+@app.get("/probability-status")
+def probability_status():
+    return {
+        "status": "not_trained",
+        "operational": False,
+        "hazards": ["tornado", "significant_tornado", "severe_wind", "large_hail"],
+        "target_probability_display_range": [1, 90],
+        "model_version": None,
+        "calibration": "not_available",
+        "verification": "not_available",
+        "reason": (
+            "No calibrated event-probability model artifact is available. "
+            "Environmental indices and ensemble parameter probabilities are not "
+            "tornado, hail, or damaging-wind event probabilities."
+        ),
+        "required_before_activation": [
+            "time-matched archived model predictors",
+            "quality-controlled tornado, hail, and wind event labels",
+            "chronological out-of-sample validation",
+            "probability calibration and reliability verification",
+        ],
+    }
 
 
 @app.get("/health")
