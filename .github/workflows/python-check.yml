@@ -21,6 +21,15 @@ jobs:
         run: python -m py_compile app.py
       - name: Run unit tests
         run: pytest -q
+      - name: Set up Deno for Base44 function checks
+        uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check Base44 backend functions
+        run: |
+          deno check base44/functions/get-hrrr-status/entry.ts
+          deno check base44/functions/get-hrrr-field/entry.ts
+          deno check base44/functions/get-model-consensus/entry.ts
       - name: Inspect live REFS probability product inventory
         run: python scripts/inspect_refs_prob_inventory.py
       - name: Decode a real field from HRRR RAP RRFS and REFS
