@@ -819,7 +819,7 @@ def extract_point(model: str, field: str, cycle: datetime, hour: int, latitude: 
 class ModelRun(BaseModel):
     model: Literal["hrrr", "rap", "rrfs", "refs", "gfs", "ifs"]
     cycle: str
-    hour: int = Field(ge=0, le=84)
+    hour: int = Field(ge=0, le=384)
 
 
 class ConsensusRequest(BaseModel):
