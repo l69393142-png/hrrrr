@@ -46,7 +46,11 @@ export default async function (req: Request): Promise<Response> {
     return Response.json({ error: "Invalid forecast hour or stride." }, { status: 400 });
   }
 
-  const maxHour = model === "rap" ? 21 : model === "hrrr" ? 48 : model === "refs" ? 60 : 84;
+  let maxHour = model === "rap" ? 21 : model === "hrrr" ? 48 : model === "refs" ? 60 : 84;
+  const cycleHour = new Date(cycle).getUTCHours();
+  if ((model === "hrrr" || model === "rrfs") && ![0, 6, 12, 18].includes(cycleHour)) {
+    maxHour = 18;
+  }
   if (Number(hour) > maxHour) {
     return Response.json({ error: model.toUpperCase() + " forecast hour must be 0-" + maxHour + "." }, { status: 400 });
   }
