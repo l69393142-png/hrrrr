@@ -181,6 +181,7 @@ def main():
         "holdout_start_utc": test["valid_time"].min().isoformat(),
         "feature_columns": FEATURES,
         "models": {},
+        "operational_status": "research_only",
         "warning": "Research baseline only. Do not publish operational probabilities until independent case verification and review.",
     }
 
@@ -268,7 +269,7 @@ def main():
                 "target": target_column,
                 "trained_through": train_target["valid_time"].max().isoformat(),
                 "holdout_start": test_target["valid_time"].min().isoformat(),
-                "model_type": "calibrated_logistic_baseline",
+                "model_type": "case_grouped_calibrated_logistic_baseline",
             },
             output / (target_name + ".joblib"),
         )
