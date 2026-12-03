@@ -272,6 +272,7 @@ def main():
 
         model_metrics = {
             "status": "trained_research_baseline",
+            "conflicting_cases_excluded": int(len(conflicting_cases)),
             "positive_training_cases": positives,
             "negative_training_cases": negatives,
             "training_rows": int(len(train)),
