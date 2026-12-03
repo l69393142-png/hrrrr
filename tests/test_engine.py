@@ -4,6 +4,8 @@ from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from ml.train_probability_models import drop_conflicting_case_labels
+
 from app import (
     FIELD_SPECS,
     detect_eml_layer,
@@ -290,3 +292,16 @@ def test_inventory_is_not_live_until_grib_file_is_published(monkeypatch):
         assert cached_inventory("rrfs", "2026-12-03T03:00:00+00:00", 0, "sfc") == ()
     finally:
         cached_inventory.cache_clear()
+
+
+
+def test_training_export_conflicts_are_removed_per_case():
+    import pandas as pd
+
+    frame = pd.DataFrame({
+        "case_id": ["case-a", "case-a", "case-b", "case-b"],
+        "tornado_event": [1, 0, 1, None],
+    })
+    cleaned, conflicts = drop_conflicting_case_labels(frame, "tornado_event")
+    assert conflicts == {"case-a"}
+    assert set(cleaned["case_id"]) == {"case-b"}
