@@ -1,8 +1,11 @@
 const MODELS = new Set(["hrrr", "rap", "rrfs", "refs"]);
 const FIELDS = new Set([
   "sbcape", "sbcin", "mlcape", "mucape", "mucin", "refc", "precip",
-  "wind_sfc", "wind_850", "wind_700", "wind_500", "t2m", "td2m",
-  "mslp", "t850", "td850", "rh700", "hgt500"
+  "wind_sfc", "wind_925", "wind_850", "wind_700", "wind_500", "wind_300", "wind_250",
+  "t2m", "td2m", "mslp", "t850", "td850", "rh700", "hgt500",
+  "t700", "td700", "rh850", "rh500", "hgt700", "hgt300", "hgt250",
+  "srh_0_1", "srh_0_3", "pwat", "gust", "maxuphl_2_5", "maxref_1km",
+  "snow_accum", "snow_depth", "vvel_700", "vvel_500", "freezing_level"
 ]);
 
 Deno.serve(async (req: Request) => {
