@@ -69,3 +69,14 @@ missing storm report as a verified non-event.
 
 A trained model is still not automatically operationally trustworthy. The metrics
 and independent verification must support the intended use.
+
+
+## Scheduled retraining
+
+GitHub Actions checks every six hours for `ml/training_data/curated.csv`.
+If the curated archive is absent or does not meet minimum independent-case
+requirements, training is skipped and the probability service remains
+`not_trained` or `insufficient_data`. When enough quality-controlled data is
+available, the workflow trains research artifacts and commits them under
+`trained_models/`. This never promotes a model to operational status; separate
+validation and a matching admin approval are still required.
