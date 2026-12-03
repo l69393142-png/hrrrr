@@ -21,7 +21,7 @@ Base44 backend-function proxies for calling it without exposing the API key.
 | HRRR | 3 km | sfc / prs | up to 48 h |
 | RAP | 13 km | awp130pgrb | up to 21 h |
 | RRFS | 3 km | 2dfld / prslev | up to 84 h (cycle-dependent) |
-| REFS | 3 km | mean (ensemble mean) | up to 60 h |
+| REFS | 3 km | mean / prob (ensemble mean and parameter probabilities) | up to 60 h (starts at F01) |
 
 Actual product availability depends on the run and forecast hour. RRFS post-processed
 products are on 3-hour cycle intervals; the API checks the real GRIB inventory rather
@@ -39,6 +39,11 @@ The API checks the actual GRIB inventory before returning a field:
 - Temperature/moisture: 2 m, 850 mb, and 700 mb temperature/dewpoint; 700/850/500 mb RH
 - Pressure/heights: `mslp`, 850/700/500/300/250 mb heights, `freezing_level`
 - Other: `pwat`, `snow_accum`, `snow_depth`, 700/500 mb vertical velocity
+- REFS-only threshold probabilities: CAPE above 1000/2000 J/kg, CIN below -50 J/kg,
+  0–3 km SRH above 200 m²/s², 2–5 km updraft helicity above 75 m²/s²,
+  composite reflectivity above 40 dBZ, 10 m wind above 20.6 m/s, and 0–6 km
+  vertical wind shear above 20.6 m/s. These are REFS neighborhood probabilities
+  for environmental/model parameters, not tornado or severe-hazard event probabilities.
 
 A field may be absent in a particular model run. Absent fields are returned as
 unavailable; missing values are never filled with zero. Wind speed is only returned
@@ -132,6 +137,8 @@ the model runs supplied by the caller. Example:
 The service returns each model's nearest gridpoint, valid time, and the median,
 mean, and spread only when the available samples share the same valid time.
 This is transparent model agreement guidance, not a skill-weighted forecast.
+REFS starts at forecast hour 1; a requested hour 0 is normalized to F01 so
+valid-time metadata does not incorrectly label it as the initialization hour.
 
 ## Important science/verification boundaries
 
