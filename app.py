@@ -925,6 +925,22 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
         surface_pressure_error = str(exc)[:180]
 
 
+    surface = {}
+    for field, key in (("t2m", "temperature_2m_c"), ("td2m", "dewpoint_2m_c")):
+        try:
+            value = extract_point(model, field, cycle, hour, latitude, longitude)
+            if value.get("available"):
+                numeric = float(value["value"])
+                if str(value.get("units", "")).lower() in {"k", "kelvin"}:
+                    numeric -= 273.15
+                surface[key] = numeric if np.isfinite(numeric) else None
+            else:
+                surface[key] = None
+        except Exception as exc:
+            surface[key] = None
+            surface_pressure_error = (surface_pressure_error + "; " if surface_pressure_error else "") + f"{field}: {str(exc)[:120]}"
+    surface["surface_pressure_hpa"] = surface_pressure_hpa
+
     h = make_model(model, cycle, hour, "prs")
     selector = r":(t|d|u|v|gh|r):" if model == "ifs" else r":(TMP|DPT|UGRD|VGRD|HGT|RH):"
     decoded = h.xarray(selector)
@@ -1362,19 +1378,6 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
             "height_agl_m": float(height[idx] + fraction * (height[idx + 1] - height[idx])),
         }
 
-    surface = {}
-    for field, key in (("t2m", "temperature_2m_c"), ("td2m", "dewpoint_2m_c")):
-        try:
-            value = extract_point(model, field, cycle, hour, latitude, longitude)
-            if value.get("available"):
-                numeric = float(value["value"])
-                if str(value.get("units", "")).lower() in {"k", "kelvin"}:
-                    numeric -= 273.15
-                surface[key] = numeric if np.isfinite(numeric) else None
-        except Exception as exc:
-            surface[key] = None
-            errors[field] = str(exc)[:180]
-    surface["surface_pressure_hpa"] = surface_pressure_hpa
 
     profile = []
     for index in range(len(pressure)):
