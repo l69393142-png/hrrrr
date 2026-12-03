@@ -691,11 +691,14 @@ def probability_status():
             "Environmental indices and ensemble parameter probabilities are not "
             "tornado, hail, or damaging-wind event probabilities."
         ),
+        "training_pipeline": "Case-grouped chronological research training with calibrated logistic baselines and Brier/log-loss/reliability outputs.",
         "required_before_activation": [
-            "time-matched archived model predictors",
-            "quality-controlled tornado, hail, and wind event labels",
-            "chronological out-of-sample validation",
-            "probability calibration and reliability verification",
+            "multi-season, time-matched archived model predictors across regions and forecast leads",
+            "quality-controlled positive event labels and independently verified non-event labels",
+            "case-grouped chronological train/calibration/holdout splits with no neighboring-grid leakage",
+            "comparison against climatology and official SPC outlook baselines",
+            "reliability, Brier skill, discrimination, and regional/seasonal/lead-time verification",
+            "shadow-mode evaluation and documented human review before operational publication",
         ],
     }
 
