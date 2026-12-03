@@ -1241,6 +1241,50 @@ def detect_eml_layer(pressure_hpa, temperature_c, height_agl_m):
     }
 
 
+def detect_eml_layer(pressure_hpa, temperature_c, height_agl_m):
+    """Detect a deep, steep midlevel lapse-rate layer in the 700-400 hPa layer."""
+    pressure = np.asarray(pressure_hpa, dtype=float).reshape(-1)
+    temperature = np.asarray(temperature_c, dtype=float).reshape(-1)
+    height = np.asarray(height_agl_m, dtype=float).reshape(-1)
+    if not (len(pressure) == len(temperature) == len(height)) or len(pressure) < 3:
+        return None
+
+    valid = np.isfinite(pressure) & np.isfinite(temperature) & np.isfinite(height)
+    pressure, temperature, height = pressure[valid], temperature[valid], height[valid]
+    if len(pressure) < 3:
+        return None
+
+    order = np.argsort(pressure)[::-1]
+    pressure, temperature, height = pressure[order], temperature[order], height[order]
+    midlevel = (pressure <= 700.0) & (pressure >= 400.0)
+    if midlevel.sum() < 3:
+        return None
+
+    p_layer = pressure[midlevel]
+    t_layer = temperature[midlevel]
+    z_layer = height[midlevel]
+    base_height = float(z_layer[0])
+    top_height = float(z_layer[-1])
+    depth_km = (top_height - base_height) / 1000.0
+    if not np.isfinite(depth_km) or depth_km < 2.0:
+        return None
+    if np.any(np.diff(z_layer) <= 0):
+        return None
+
+    mean_lapse = float((t_layer[0] - t_layer[-1]) / depth_km)
+    if not np.isfinite(mean_lapse) or mean_lapse < 7.5:
+        return None
+
+    return {
+        "base_pressure_hpa": float(p_layer[0]),
+        "top_pressure_hpa": float(p_layer[-1]),
+        "base_height_agl_m": base_height,
+        "top_height_agl_m": top_height,
+        "depth_km": round(float(depth_km), 1),
+        "mean_lapse_rate_c_km": float(mean_lapse),
+    }
+
+
 def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, longitude: float):
     if model not in MODEL_CONFIG:
         raise HTTPException(400, f"Unsupported model: {model}.")
