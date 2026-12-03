@@ -1,28 +1,77 @@
-
 import os
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+from typing import Literal
 
 import numpy as np
 from fastapi import FastAPI, Header, HTTPException, Query
+from pydantic import BaseModel, Field
 from herbie import Herbie
 
-app = FastAPI(title="SkyCommand HRRR Processing Service", version="1.0.0")
+app = FastAPI(
+    title="SkyCommand Multi-Model Weather Engine",
+    version="2.0.0",
+    description="Authenticated NOAA HRRR, RAP, and RRFS GRIB2 extraction API."
+)
 
-SERVICE = "skycommand-hrrr-bridge"
+SERVICE = "skycommand-model-engine"
+VERSION = "2.0.0"
 
-# Only direct fields with known HRRR GRIB message patterns are enabled.
-# Composite parameters will be added after their calculation logic is verified.
-FIELD_MAP = {
-    "sbcape": ("sfc", r":CAPE:surface:"),
-    "sbcin": ("sfc", r":CIN:surface:"),
-    "wind_sfc": ("sfc", r":(UGRD|VGRD):10 m"),
-    "wind_850": ("prs", r":(UGRD|VGRD):850 mb"),
-    "wind_500": ("prs", r":(UGRD|VGRD):500 mb"),
-    "refc": ("sfc", r":REFC:"),
-    "precip": ("sfc", r":APCP:surface:"),
+# Model products are deliberately explicit. RAP uses one pressure-level
+# product containing both surface and pressure-level fields.
+MODEL_CONFIG = {
+    "hrrr": {
+        "herbie_model": "hrrr",
+        "products": {"sfc": "sfc", "prs": "prs"},
+        "cycle_interval": 1,
+        "search_hours": 12,
+        "max_forecast_hour": 48,
+        "resolution_km": 3,
+    },
+    "rap": {
+        "herbie_model": "rap",
+        "products": {"sfc": "awp130pgrb", "prs": "awp130pgrb"},
+        "cycle_interval": 1,
+        "search_hours": 12,
+        "max_forecast_hour": 21,
+        "resolution_km": 13,
+    },
+    "rrfs": {
+        "herbie_model": "rrfs",
+        "products": {"sfc": "2dfld", "prs": "prslev"},
+        "cycle_interval": 3,
+        "search_hours": 30,
+        "max_forecast_hour": 84,
+        "resolution_km": 3,
+    },
 }
+
+# Selectors are checked against the real GRIB inventory before extraction.
+# Fields not present in a particular model/run are reported unavailable.
+FIELD_SPECS = {
+    "sbcape": {"group": "sfc", "pattern": r":CAPE:surface:"},
+    "sbcin": {"group": "sfc", "pattern": r":CIN:surface:"},
+    "mlcape": {"group": "sfc", "pattern": r":CAPE:90-0 mb above ground:"},
+    "mucape": {"group": "sfc", "pattern": r":CAPE:180-0 mb above ground:"},
+    "mucin": {"group": "sfc", "pattern": r":CIN:180-0 mb above ground:"},
+    "refc": {"group": "sfc", "pattern": r":REFC:"},
+    "precip": {"group": "sfc", "pattern": r":APCP:"},
+    "wind_sfc": {"group": "sfc", "pattern": r":(UGRD|VGRD):10 m"},
+    "wind_850": {"group": "prs", "pattern": r":(UGRD|VGRD):850 mb"},
+    "wind_700": {"group": "prs", "pattern": r":(UGRD|VGRD):700 mb"},
+    "wind_500": {"group": "prs", "pattern": r":(UGRD|VGRD):500 mb"},
+    "t2m": {"group": "sfc", "pattern": r":TMP:2 m"},
+    "td2m": {"group": "sfc", "pattern": r":DPT:2 m"},
+    "mslp": {"group": "sfc", "pattern": r":PRMSL:mean sea level:"},
+    "t850": {"group": "prs", "pattern": r":TMP:850 mb"},
+    "td850": {"group": "prs", "pattern": r":DPT:850 mb"},
+    "rh700": {"group": "prs", "pattern": r":RH:700 mb"},
+    "hgt500": {"group": "prs", "pattern": r":HGT:500 mb"},
+}
+
+WIND_FIELDS = {"wind_sfc", "wind_850", "wind_700", "wind_500"}
 
 
 def authorize(x_api_key: str | None):
@@ -33,31 +82,7 @@ def authorize(x_api_key: str | None):
         raise HTTPException(401, "Invalid API key.")
 
 
-def make_hrrr(cycle: datetime, hour: int, product: str):
-    cycle = cycle.astimezone(timezone.utc).replace(tzinfo=None)
-    return Herbie(
-        cycle,
-        model="hrrr",
-        product=product,
-        fxx=hour
-    )
-
-
-def inventory_text(h):
-    inv = h.inventory()
-    if inv is None or len(inv) == 0:
-        return []
-    if "search_this" in inv.columns:
-        return inv["search_this"].fillna("").astype(str).tolist()
-    return inv.astype(str).agg(" ".join, axis=1).tolist()
-
-
-def matches_field(messages, field_id):
-    pattern = FIELD_MAP[field_id][1]
-    return any(re.search(pattern, message, re.IGNORECASE) for message in messages)
-
-
-def parse_cycle(value: str):
+def parse_cycle(value: str) -> datetime:
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
         if parsed.tzinfo is None:
@@ -66,79 +91,311 @@ def parse_cycle(value: str):
     except ValueError:
         raise HTTPException(
             400,
-            "cycle must be an ISO timestamp, for example 2026-12-02T18:00:00Z"
+            "cycle must be an ISO timestamp, for example 2026-12-02T18:00:00Z",
         )
 
 
-@lru_cache(maxsize=1)
-def discover_latest_cycle():
+def make_model(model: str, cycle: datetime, hour: int, group: str):
+    config = MODEL_CONFIG[model]
+    product = config["products"][group]
+    cycle_naive = cycle.astimezone(timezone.utc).replace(tzinfo=None)
+    kwargs = {
+        "date": cycle_naive,
+        "model": config["herbie_model"],
+        "product": product,
+        "fxx": hour,
+    }
+    if model == "rrfs":
+        kwargs["domain"] = "conus"
+    return Herbie(**kwargs)
+
+
+def inventory_text(h) -> tuple[str, ...]:
+    inv = h.inventory()
+    if inv is None or len(inv) == 0:
+        return tuple()
+    if "search_this" in inv.columns:
+        return tuple(inv["search_this"].fillna("").astype(str).tolist())
+    return tuple(inv.astype(str).agg(" ".join, axis=1).tolist())
+
+
+@lru_cache(maxsize=96)
+def cached_inventory(model: str, cycle_iso: str, hour: int, group: str):
+    cycle = parse_cycle(cycle_iso)
+    h = make_model(model, cycle, hour, group)
+    return inventory_text(h)
+
+
+def field_is_present(messages, field: str) -> bool:
+    pattern = FIELD_SPECS[field]["pattern"]
+    hits = [m for m in messages if re.search(pattern, m, re.IGNORECASE)]
+    if field in WIND_FIELDS:
+        has_u = any(re.search(r":UGRD:", m, re.IGNORECASE) for m in hits)
+        has_v = any(re.search(r":VGRD:", m, re.IGNORECASE) for m in hits)
+        return has_u and has_v
+    return bool(hits)
+
+
+def model_inventory(model: str, cycle: datetime, hour: int = 0):
+    groups = {}
+    for group in set(MODEL_CONFIG[model]["products"]):
+        groups[group] = cached_inventory(
+            model,
+            cycle.isoformat(),
+            hour,
+            group,
+        )
+    return groups
+
+
+def available_fields(model: str, inventories: dict) -> list[str]:
+    available = []
+    for field, spec in FIELD_SPECS.items():
+        messages = inventories.get(spec["group"], tuple())
+        if field_is_present(messages, field):
+            available.append(field)
+    return available
+
+
+def discover_latest_cycle(model: str):
+    config = MODEL_CONFIG[model]
     now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
-    # Recent HRRR cycles may not be published immediately. Check backward.
-    for back in range(1, 13):
+    interval = config["cycle_interval"]
+    now = now.replace(hour=(now.hour // interval) * interval)
+
+    for back in range(config["search_hours"] + 1):
         cycle = now - timedelta(hours=back)
-        try:
-            h = make_hrrr(cycle, 0, "sfc")
-            messages = inventory_text(h)
-            if messages:
-                return cycle, messages
-        except Exception:
+        if cycle.hour % interval:
             continue
-    return None, []
+        try:
+            inventories = model_inventory(model, cycle, 0)
+            if any(inventories.values()):
+                return cycle, inventories, None
+        except Exception as exc:
+            last_error = str(exc)[:180]
+            continue
+    return None, {}, locals().get("last_error", "No recent model cycle found.")
 
 
-def available_fields(cycle, sfc_messages):
-    fields = []
-    prs_messages = []
-    try:
-        prs_messages = inventory_text(make_hrrr(cycle, 0, "prs"))
-    except Exception:
-        pass
+def extract_grid(model: str, field: str, cycle: datetime, hour: int, stride: int):
+    if model not in MODEL_CONFIG:
+        raise HTTPException(400, f"Unsupported model. Choose from {list(MODEL_CONFIG)}.")
+    if field not in FIELD_SPECS:
+        raise HTTPException(
+            400,
+            f"Unsupported field. Supported fields: {list(FIELD_SPECS)}",
+        )
+    if hour < 0 or hour > MODEL_CONFIG[model]["max_forecast_hour"]:
+        raise HTTPException(
+            400,
+            f"{model.upper()} forecast hour must be 0-{MODEL_CONFIG[model]['max_forecast_hour']}.",
+        )
 
-    for field_id, (product, pattern) in FIELD_MAP.items():
-        source = sfc_messages if product == "sfc" else prs_messages
-        if matches_field(source, field_id):
-            fields.append(field_id)
-    return fields
+    group = FIELD_SPECS[field]["group"]
+    pattern = FIELD_SPECS[field]["pattern"]
+    h = make_model(model, cycle, hour, group)
+    messages = inventory_text(h)
+
+    if not field_is_present(messages, field):
+        return {
+            "available": False,
+            "model": model,
+            "field": field,
+            "cycle": cycle.isoformat().replace("+00:00", "Z"),
+            "hour": hour,
+            "reason": "Field is not present in this model cycle/product inventory.",
+        }
+
+    ds = h.xarray(pattern)
+    if ds is None or not ds.data_vars:
+        raise RuntimeError("The GRIB selector matched but no data variables decoded.")
+
+    lat_name = next((n for n in ("latitude", "lat") if n in ds.coords), None)
+    lon_name = next((n for n in ("longitude", "lon") if n in ds.coords), None)
+    if lat_name is None or lon_name is None:
+        raise RuntimeError("Decoded GRIB grid has no latitude/longitude coordinates.")
+
+    lat = np.asarray(ds[lat_name].values)
+    lon = np.asarray(ds[lon_name].values)
+    if lat.ndim == 1 and lon.ndim == 1:
+        lon, lat = np.meshgrid(lon, lat)
+
+    data_vars = [
+        (name, var)
+        for name, var in ds.data_vars.items()
+        if name != "gribfile_projection" and var.ndim >= 2
+    ]
+    if not data_vars:
+        raise RuntimeError("No horizontal data variable was decoded.")
+
+    if field in WIND_FIELDS:
+        def component_var(component):
+            for name, var in data_vars:
+                attrs = var.attrs
+                short = str(attrs.get("GRIB_shortName", "")).lower()
+                long_name = str(attrs.get("GRIB_name", "")).lower()
+                key = name.lower()
+                if component == "u" and (
+                    key in {"u", "u10", "10u", "ugrd"}
+                    or short == "u"
+                    or "u-component of wind" in long_name
+                ):
+                    return var
+                if component == "v" and (
+                    key in {"v", "v10", "10v", "vgrd"}
+                    or short == "v"
+                    or "v-component of wind" in long_name
+                ):
+                    return var
+            return None
+
+        u_var = component_var("u")
+        v_var = component_var("v")
+        if u_var is None or v_var is None:
+            raise RuntimeError(
+                "Wind speed requires both U and V components; one or both were not decoded."
+            )
+        u = np.asarray(u_var.values).squeeze()
+        v = np.asarray(v_var.values).squeeze()
+        values = np.hypot(u, v)
+        units = "m/s"
+    else:
+        variable = data_vars[0][1]
+        values = np.asarray(variable.values).squeeze()
+        units = str(variable.attrs.get("units", "unknown"))
+
+    if values.ndim != 2 or lat.ndim != 2 or lon.ndim != 2:
+        raise RuntimeError("Expected a two-dimensional horizontal grid.")
+    if values.shape != lat.shape or values.shape != lon.shape:
+        raise RuntimeError("Field and coordinate grid dimensions do not match.")
+
+    lon = ((lon + 180.0) % 360.0) - 180.0
+    values = values[::stride, ::stride]
+    lat = lat[::stride, ::stride]
+    lon = lon[::stride, ::stride]
+
+    finite = np.isfinite(values)
+    if not finite.any():
+        raise RuntimeError("Decoded field contains no finite values.")
+
+    safe_values = [
+        None if not np.isfinite(v) else float(v)
+        for v in values.ravel(order="C")
+    ]
+    safe_lat = [
+        None if not np.isfinite(v) else float(v)
+        for v in lat.ravel(order="C")
+    ]
+    safe_lon = [
+        None if not np.isfinite(v) else float(v)
+        for v in lon.ravel(order="C")
+    ]
+
+    valid_time = cycle + timedelta(hours=hour)
+    return {
+        "available": True,
+        "model": model,
+        "field": field,
+        "cycle": cycle.isoformat().replace("+00:00", "Z"),
+        "forecast_hour": hour,
+        "valid_time": valid_time.isoformat().replace("+00:00", "Z"),
+        "units": units,
+        "resolution_km": MODEL_CONFIG[model]["resolution_km"],
+        "bbox": [
+            float(np.nanmin(lon)),
+            float(np.nanmin(lat)),
+            float(np.nanmax(lon)),
+            float(np.nanmax(lat)),
+        ],
+        "width": int(values.shape[1]),
+        "height": int(values.shape[0]),
+        "values": safe_values,
+        "latitudes": safe_lat,
+        "longitudes": safe_lon,
+        "min": float(np.nanmin(values)),
+        "max": float(np.nanmax(values)),
+        "note": "Real decoded model grid. Missing cells are null; grid is downsampled.",
+    }
 
 
 @app.get("/")
 def root():
     return {
         "service": SERVICE,
-        "version": "1.0.0",
+        "version": VERSION,
         "status": "online",
-        "endpoints": ["/health", "/field"]
+        "models": list(MODEL_CONFIG),
+        "endpoints": ["/status", "/health", "/catalog", "/field", "/point-consensus"],
+    }
+
+
+@app.get("/status")
+def public_status():
+    # Lightweight public liveness endpoint; it does not expose secrets or data grids.
+    return {
+        "service": SERVICE,
+        "version": VERSION,
+        "status": "online",
+        "models_configured": list(MODEL_CONFIG),
+        "fields_configured": list(FIELD_SPECS),
+        "authentication": "X-API-Key required for data endpoints",
+    }
+
+
+@app.get("/catalog")
+def catalog(x_api_key: str | None = Header(default=None, alias="X-API-Key")):
+    authorize(x_api_key)
+    return {
+        "models": {
+            name: {
+                "resolution_km": cfg["resolution_km"],
+                "max_forecast_hour": cfg["max_forecast_hour"],
+                "cycle_interval_hours": cfg["cycle_interval"],
+                "products": cfg["products"],
+            }
+            for name, cfg in MODEL_CONFIG.items()
+        },
+        "fields": FIELD_SPECS,
+        "wind_fields_require_both_components": True,
     }
 
 
 @app.get("/health")
 def health(x_api_key: str | None = Header(default=None, alias="X-API-Key")):
     authorize(x_api_key)
+    model_status = {}
+    for model in MODEL_CONFIG:
+        try:
+            cycle, inventories, error = discover_latest_cycle(model)
+            if cycle is None:
+                model_status[model] = {
+                    "status": "unavailable",
+                    "latest_cycle": None,
+                    "fields": [],
+                    "reason": error,
+                }
+            else:
+                model_status[model] = {
+                    "status": "available",
+                    "latest_cycle": cycle.isoformat().replace("+00:00", "Z"),
+                    "fields": available_fields(model, inventories),
+                    "resolution_km": MODEL_CONFIG[model]["resolution_km"],
+                }
+        except Exception as exc:
+            model_status[model] = {
+                "status": "error",
+                "latest_cycle": None,
+                "fields": [],
+                "reason": str(exc)[:180],
+            }
 
-    cycle, sfc_messages = discover_latest_cycle()
-    if cycle is None:
-        return {
-            "status": "ok",
-            "service": SERVICE,
-            "version": "1.0.0",
-            "models": [],
-            "note": "Service is online, but no recent HRRR cycle could be located."
-        }
-
-    fields = available_fields(cycle, sfc_messages)
+    online = sum(1 for item in model_status.values() if item["status"] == "available")
     return {
-        "status": "ok",
+        "status": "ok" if online == len(MODEL_CONFIG) else "degraded",
         "service": SERVICE,
-        "version": "1.0.0",
-        "models": [{
-            "id": "hrrr",
-            "cycles": [{
-                "cycle": cycle.isoformat().replace("+00:00", "Z"),
-                "hours": [0],
-                "fields": fields
-            }]
-        }],
-        "note": "Only fields found in the actual HRRR inventory are advertised. Forecast-hour support will be expanded after validation."
+        "version": VERSION,
+        "models": model_status,
+        "note": "Availability is determined from actual GRIB inventories, not assumed from configuration.",
     }
 
 
@@ -147,152 +404,117 @@ def get_field(
     model: str = Query("hrrr"),
     field: str = Query(...),
     cycle: str = Query(...),
-    hour: int = Query(0, ge=0, le=48),
-    stride: int = Query(5, ge=1, le=20),
-    x_api_key: str | None = Header(default=None, alias="X-API-Key")
+    hour: int = Query(0, ge=0, le=84),
+    stride: int = Query(5, ge=1, le=30),
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
 ):
     authorize(x_api_key)
-
-    if model.lower() != "hrrr":
-        raise HTTPException(400, "Only HRRR is enabled in this first release.")
-
-    if field not in FIELD_MAP:
-        return {
-            "available": False,
-            "model": model,
-            "field": field,
-            "reason": "This field has not been implemented and verified yet."
-        }
-
+    model = model.lower()
+    if model not in MODEL_CONFIG:
+        raise HTTPException(400, f"Unsupported model. Choose from {list(MODEL_CONFIG)}.")
     cycle_time = parse_cycle(cycle)
-    product, pattern = FIELD_MAP[field]
-
     try:
-        h = make_hrrr(cycle_time, hour, product)
-        messages = inventory_text(h)
-
-        if not matches_field(messages, field):
-            return {
-                "available": False,
-                "model": model,
-                "field": field,
-                "cycle": cycle,
-                "hour": hour,
-                "reason": "Field not present in this HRRR cycle/product."
-            }
-
-        ds = h.xarray(pattern)
-
-        if ds is None or not ds.data_vars:
-            return {
-                "available": False,
-                "model": model,
-                "field": field,
-                "cycle": cycle,
-                "hour": hour,
-                "reason": "The matching GRIB message could not be decoded."
-            }
-
-        lat_name = next(
-            (n for n in ("latitude", "lat") if n in ds.coords), None
-        )
-        lon_name = next(
-            (n for n in ("longitude", "lon") if n in ds.coords), None
-        )
-
-        if lat_name is None or lon_name is None:
-            raise RuntimeError("Decoded grid has no latitude/longitude coordinates.")
-
-        lat = np.asarray(ds[lat_name].values)
-        lon = np.asarray(ds[lon_name].values)
-
-        if lat.ndim == 1 and lon.ndim == 1:
-            lon, lat = np.meshgrid(lon, lat)
-
-        data_vars = [
-            (name, var) for name, var in ds.data_vars.items()
-            if name != "gribfile_projection" and var.ndim >= 2
-        ]
-
-        if not data_vars:
-            raise RuntimeError("No two-dimensional data variable was decoded.")
-
-        if field.startswith("wind_"):
-            u_var = next(
-                (v for n, v in data_vars
-                 if n.lower() in ("u", "u10", "10u", "ugrd")),
-                None
-            )
-            v_var = next(
-                (v for n, v in data_vars
-                 if n.lower() in ("v", "v10", "10v", "vgrd")),
-                None
-            )
-            if u_var is None or v_var is None:
-                raise RuntimeError("Both U and V wind components are required.")
-            u = np.asarray(u_var.values).squeeze()
-            v = np.asarray(v_var.values).squeeze()
-            values = np.sqrt(u ** 2 + v ** 2)
-            units = "m/s"
-        else:
-            variable = data_vars[0][1]
-            values = np.asarray(variable.values).squeeze()
-            units = variable.attrs.get("units", "unknown")
-
-        if values.ndim != 2 or lat.ndim != 2 or lon.ndim != 2:
-            raise RuntimeError("Expected a two-dimensional horizontal grid.")
-
-        # Normalize longitudes to -180..180.
-        lon = ((lon + 180) % 360) - 180
-
-        # Arrange rows north-to-south and columns west-to-east.
-        row_order = np.argsort(np.nanmean(lat, axis=1))[::-1]
-        col_order = np.argsort(np.nanmean(lon, axis=0))
-        values = values[row_order, :][:, col_order]
-        lat = lat[row_order, :][:, col_order]
-        lon = lon[row_order, :][:, col_order]
-
-        # Downsample for web delivery while preserving the full model domain.
-        values = values[::stride, ::stride]
-        lat = lat[::stride, ::stride]
-        lon = lon[::stride, ::stride]
-
-        finite = np.isfinite(values)
-        if not finite.any():
-            raise RuntimeError("The decoded field contains no valid grid values.")
-
-        bbox = [
-            float(np.nanmin(lon)),
-            float(np.nanmin(lat)),
-            float(np.nanmax(lon)),
-            float(np.nanmax(lat))
-        ]
-
-        safe_values = [
-            None if not np.isfinite(v) else float(v)
-            for v in values.ravel(order="C")
-        ]
-
-        return {
-            "available": True,
-            "model": "hrrr",
-            "field": field,
-            "cycle": cycle_time.isoformat().replace("+00:00", "Z"),
-            "hour": hour,
-            "units": units,
-            "bbox": bbox,
-            "width": int(values.shape[1]),
-            "height": int(values.shape[0]),
-            "values": safe_values,
-            "min": float(np.nanmin(values)),
-            "max": float(np.nanmax(values)),
-            "note": "Real HRRR grid values, downsampled for delivery. Missing cells are null."
-        }
-
+        return extract_grid(model, field, cycle_time, hour, stride)
     except HTTPException:
         raise
     except Exception as exc:
-        raise HTTPException(
-            502,
-            f"HRRR extraction failed: {str(exc)[:400]}"
-        )
+        raise HTTPException(502, f"{model.upper()} extraction failed: {str(exc)[:350]}")
+
+
+class ModelRun(BaseModel):
+    model: Literal["hrrr", "rap", "rrfs"]
+    cycle: str
+    hour: int = Field(ge=0, le=84)
+
+
+class ConsensusRequest(BaseModel):
+    field: str
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    runs: list[ModelRun] = Field(min_length=1, max_length=3)
+
+
+@app.post("/point-consensus")
+def point_consensus(
+    request: ConsensusRequest,
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+):
+    authorize(x_api_key)
+    if request.field not in FIELD_SPECS:
+        raise HTTPException(400, f"Unsupported field. Choose from {list(FIELD_SPECS)}.")
+    names = [run.model for run in request.runs]
+    if len(names) != len(set(names)):
+        raise HTTPException(400, "Provide each model at most once.")
+
+    samples = []
+    for run in request.runs:
+        cycle = parse_cycle(run.cycle)
+        try:
+            grid = extract_grid(run.model, request.field, cycle, run.hour, 5)
+            if not grid.get("available"):
+                samples.append({
+                    "model": run.model,
+                    "available": False,
+                    "reason": grid.get("reason"),
+                })
+                continue
+
+            lats = np.asarray(grid["latitudes"], dtype=float)
+            lons = np.asarray(grid["longitudes"], dtype=float)
+            vals = np.asarray(
+                [np.nan if v is None else v for v in grid["values"]],
+                dtype=float,
+            )
+            coslat = max(0.01, float(np.cos(np.deg2rad(request.latitude))))
+            distance = (lats - request.latitude) ** 2 + (
+                (lons - request.longitude) * coslat
+            ) ** 2
+            distance[~np.isfinite(vals)] = np.inf
+            index = int(np.argmin(distance))
+            if not np.isfinite(distance[index]):
+                raise RuntimeError("No valid grid cell near requested point.")
+
+            samples.append({
+                "model": run.model,
+                "available": True,
+                "value": float(vals[index]),
+                "units": grid["units"],
+                "cycle": grid["cycle"],
+                "valid_time": grid["valid_time"],
+                "grid_resolution_km": grid["resolution_km"],
+                "distance_degrees_approx": float(np.sqrt(distance[index])),
+            })
+        except Exception as exc:
+            samples.append({
+                "model": run.model,
+                "available": False,
+                "reason": str(exc)[:180],
+            })
+
+    usable = [item for item in samples if item.get("available")]
+    values = [item["value"] for item in usable]
+    if values:
+        center = float(np.median(values))
+        spread = float(max(values) - min(values))
+        mean = float(np.mean(values))
+    else:
+        center = spread = mean = None
+
+    return {
+        "field": request.field,
+        "location": {
+            "latitude": request.latitude,
+            "longitude": request.longitude,
+        },
+        "models": samples,
+        "consensus": {
+            "available": bool(values),
+            "median": center,
+            "mean": mean,
+            "spread": spread,
+            "model_count": len(values),
+            "method": "Unweighted median and spread of supplied model point samples.",
+            "valid_time_note": "Compare valid_time values; samples from different valid times are not a valid same-time blend.",
+        },
+        "guidance_classification": "experimental model consensus only; not a calibrated severe-weather probability",
+    }
