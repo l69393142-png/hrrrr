@@ -360,9 +360,15 @@ def catalog(x_api_key: str | None = Header(default=None, alias="X-API-Key")):
     }
 
 
-@app.get("/health")
-def health(x_api_key: str | None = Header(default=None, alias="X-API-Key")):
-    authorize(x_api_key)
+_MODEL_STATUS_CACHE = {"timestamp": 0.0, "payload": None}
+
+
+def build_model_status():
+    now = time.monotonic()
+    cached = _MODEL_STATUS_CACHE["payload"]
+    if cached is not None and now - _MODEL_STATUS_CACHE["timestamp"] < 300:
+        return cached
+
     model_status = {}
     for model in MODEL_CONFIG:
         try:
@@ -390,13 +396,30 @@ def health(x_api_key: str | None = Header(default=None, alias="X-API-Key")):
             }
 
     online = sum(1 for item in model_status.values() if item["status"] == "available")
-    return {
+    payload = {
         "status": "ok" if online == len(MODEL_CONFIG) else "degraded",
         "service": SERVICE,
         "version": VERSION,
         "models": model_status,
+        "checked_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "cache_seconds": 300,
         "note": "Availability is determined from actual GRIB inventories, not assumed from configuration.",
     }
+    _MODEL_STATUS_CACHE["timestamp"] = now
+    _MODEL_STATUS_CACHE["payload"] = payload
+    return payload
+
+
+@app.get("/model-status")
+def public_model_status():
+    # Model availability metadata is public NOAA data; no API key is returned.
+    return build_model_status()
+
+
+@app.get("/health")
+def health(x_api_key: str | None = Header(default=None, alias="X-API-Key")):
+    authorize(x_api_key)
+    return build_model_status()
 
 
 @app.get("/field")
