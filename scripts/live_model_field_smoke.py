@@ -3,7 +3,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app import MODEL_CONFIG, discover_latest_cycle, extract_grid
+from app import MODEL_CONFIG, discover_latest_cycle, extract_grid, extract_point
 
 
 def main():
@@ -28,6 +28,17 @@ def main():
         }
         results.append(result)
         print(result)
+
+        point = extract_point(model, "t2m", cycle, 0, 40.0, -100.0)
+        if not point.get("available"):
+            raise SystemExit(f"{model}: native point sample unavailable")
+        print({
+            "model": model,
+            "point_value": point["value"],
+            "point_units": point["units"],
+            "native_grid_distance_km": point["distance_km"],
+            "valid_time": point["valid_time"],
+        })
 
     refs_cycle, _, refs_error = discover_latest_cycle("refs")
     if refs_cycle is None:
