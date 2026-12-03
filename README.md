@@ -40,9 +40,9 @@ The API checks the actual GRIB inventory before returning a field:
 - Pressure/heights: `mslp`, 850/700/500/300/250 mb heights, `freezing_level`
 - Other: `pwat`, `snow_accum`, `snow_depth`, 700/500 mb vertical velocity
 - REFS-only threshold probabilities: CAPE above 1000/2000 J/kg, CIN below -50 J/kg,
-  0–3 km SRH above 200 m²/s², 2–5 km updraft helicity above 75 m²/s²,
-  composite reflectivity above 40 dBZ, 10 m wind above 20.6 m/s, and 0–6 km
-  vertical wind shear above 20.6 m/s. These are REFS neighborhood probabilities
+  0–3 km SRH above 200/400 m²/s², 2–5 km updraft helicity above 75/150 m²/s²,
+  composite reflectivity above 40/50 dBZ, 10 m wind above 20.6/25.72/30.9 m/s,
+  and 0–6 km vertical wind shear above 20.6 m/s. These are REFS neighborhood probabilities
   for environmental/model parameters, not tornado or severe-hazard event probabilities.
 
 A field may be absent in a particular model run. Absent fields are returned as
