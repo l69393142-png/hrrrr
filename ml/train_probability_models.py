@@ -77,7 +77,9 @@ TARGETS = {
     "tornado": "tornado_event",
     "significant_tornado": "significant_tornado_event",
     "severe_wind": "severe_wind_event",
+    "significant_wind": "significant_wind_event",
     "severe_hail": "severe_hail_event",
+    "significant_hail": "significant_hail_event",
 }
 
 
