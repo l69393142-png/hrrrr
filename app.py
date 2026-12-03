@@ -1460,16 +1460,13 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
 
     pressure_candidate_debug = [
         {
-            "coordinate": str(name),
-            "levels": int(len(values)),
-            "units": str(picked[name].attrs.get("units", "")),
-            "raw_levels": np.asarray(picked[name].values).reshape(-1)[:12].tolist(),
+            "coordinate": str(candidate_name),
+            "levels": int(level_count),
+            "units": str(picked[candidate_name].attrs.get("units", "")),
+            "raw_levels": np.asarray(picked[candidate_name].values).reshape(-1)[:12].tolist(),
             "temperature_variable": str(variable.name),
         }
-        for name, values, variable in (
-            (candidate_name, candidate_values, candidate_variable)
-            for candidate_name, candidate_values, candidate_variable in temperature_candidates
-        )
+        for level_count, candidate_name, variable in temperature_candidates
     ]
 
     # GRIB can contain multiple isobaric coordinate systems/hypercubes.
