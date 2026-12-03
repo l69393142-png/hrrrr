@@ -924,6 +924,7 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
     except Exception as exc:
         surface_pressure_error = str(exc)[:180]
 
+
     h = make_model(model, cycle, hour, "prs")
     selector = r":(t|d|u|v|gh|r):" if model == "ifs" else r":(TMP|DPT|UGRD|VGRD|HGT|RH):"
     decoded = h.xarray(selector)
@@ -1137,6 +1138,34 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
         height_source = "standard-atmosphere pressure-height estimate"
 
     height = height - float(height[0])
+
+    surface_level_added = False
+    surface_temp = surface.get("temperature_2m_c")
+    surface_dewpoint = surface.get("dewpoint_2m_c")
+    if (
+        surface_pressure_hpa is not None
+        and surface_temp is not None
+        and surface_dewpoint is not None
+        and np.isfinite(surface_temp)
+        and np.isfinite(surface_dewpoint)
+        and surface_pressure_hpa > float(pressure[0]) + 0.5
+    ):
+        mean_temperature_k = ((surface_temp + surface_dewpoint) / 2.0) + 273.15
+        delta_height_m = (
+            287.05 * mean_temperature_k / 9.80665
+            * float(np.log(surface_pressure_hpa / float(pressure[0])))
+        )
+        height = np.asarray(height, dtype=float) + delta_height_m
+        height = np.insert(height, 0, 0.0)
+        pressure = np.insert(pressure, 0, surface_pressure_hpa)
+        temperature = np.insert(temperature, 0, surface_temp)
+        dewpoint = np.insert(dewpoint, 0, surface_dewpoint)
+        if u_wind is not None:
+            u_wind = np.insert(u_wind, 0, u_wind[0])
+        if v_wind is not None:
+            v_wind = np.insert(v_wind, 0, v_wind[0])
+        surface_level_added = True
+
     p_q = pressure * units.hPa
     t_q = temperature * units.degC
     td_q = dewpoint * units.degC
@@ -1373,11 +1402,12 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
         },
         "profile": profile,
         "surface_2m": surface,
+        "surface_level_added": surface_level_added,
         "diagnostics": diagnostics,
         "diagnostic_errors": errors,
         "height_source": height_source,
         "dewpoint_source": dewpoint_source,
-        "parcel_reference": "Lowest available above-ground pressure level; still not a full terrain-following surface parcel.",
+        "parcel_reference": ("Synthetic surface parcel uses 2 m temperature/dewpoint and model surface pressure; lowest-level winds are extended to the surface." if surface_level_added else "Lowest available above-ground pressure level; not a full terrain-following surface parcel."),
         "eml_note": "The EML-like flag is a steep 700-500 hPa lapse-rate signal, not a full elevated-mixed-layer classification.",
         "probability_note": "CAPE, shear, SRH, EHI, and STP are environmental diagnostics/indices, not calibrated tornado or severe-weather probabilities.",
     }
