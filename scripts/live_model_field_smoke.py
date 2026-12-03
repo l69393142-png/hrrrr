@@ -35,6 +35,10 @@ def main():
     refs_probability = extract_grid("refs", "refs_prob_cape_gt2000", refs_cycle, 1, 100)
     if not refs_probability.get("available"):
         raise SystemExit("REFS probability field failed: " + str(refs_probability.get("reason")))
+    if refs_probability["units"] != "%":
+        raise SystemExit("REFS threshold probability was not labeled in percent.")
+    if not (0 <= refs_probability["min"] <= refs_probability["max"] <= 100):
+        raise SystemExit("REFS threshold probability values are outside 0-100%.")
     print({
         "model": "refs",
         "field": "refs_prob_cape_gt2000",
