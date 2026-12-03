@@ -5,6 +5,11 @@ const LAYERS: Record<number, Record<string, number>> = {
   1: { categorical: 1, tornado: 3, hail: 5, wind: 7 },
   2: { categorical: 9, tornado: 11, hail: 13, wind: 15 },
   3: { categorical: 17, severe: 19 },
+  4: { severe: 21 },
+  5: { severe: 22 },
+  6: { severe: 23 },
+  7: { severe: 24 },
+  8: { severe: 25 },
 };
 
 Deno.serve(async (req: Request) => {
@@ -17,7 +22,7 @@ Deno.serve(async (req: Request) => {
   const hazard = (params.get("hazard") ?? "categorical").toLowerCase();
 
   if (!Number.isInteger(day) || !LAYERS[day]) {
-    return Response.json({ error: "SPC outlook day must be 1, 2, or 3." }, { status: 400 });
+    return Response.json({ error: "SPC outlook day must be 1 through 8." }, { status: 400 });
   }
 
   const layer = LAYERS[day][hazard];
