@@ -7,7 +7,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import (
     FIELD_SPECS,
     MODEL_CONFIG,
+    available_fields,
     field_is_present,
+    normalize_forecast_hour,
     parse_cycle,
 )
 
@@ -46,3 +48,25 @@ def test_field_catalog_has_profile_and_surface_data():
         "rh700", "hgt500", "srh_0_1", "srh_0_3", "pwat", "gust",
     }
     assert expected.issubset(FIELD_SPECS)
+
+
+
+def test_refs_starts_at_forecast_hour_one():
+    assert normalize_forecast_hour("refs", 0) == 1
+    assert normalize_forecast_hour("refs", 3) == 3
+    assert normalize_forecast_hour("hrrr", 0) == 0
+
+
+def test_refs_probability_selector_matches_exact_threshold():
+    message = ":CAPE:90-0 mb above ground:1 hour fcst:prob >2000:prob fcst 0/14:"
+    assert field_is_present([message], "refs_prob_cape_gt2000") is True
+    assert field_is_present([message], "refs_prob_cape_gt1000") is False
+
+
+def test_refs_only_fields_do_not_appear_in_deterministic_models():
+    inventory = {
+        "prob": (
+            ":CAPE:90-0 mb above ground:1 hour fcst:prob >2000:prob fcst 0/14:",
+        )
+    }
+    assert "refs_prob_cape_gt2000" not in available_fields("hrrr", inventory)
