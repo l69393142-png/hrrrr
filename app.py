@@ -1013,8 +1013,6 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
             "Temperature plus dewpoint or relative humidity pressure-level profiles are required. "
             f"Decoded variables: {available}"
         )
-    if not (len(pressure) == len(temperature) == len(dewpoint)):
-        raise RuntimeError("Pressure, temperature, and dewpoint profile lengths do not match.")
     if u_wind is not None and len(u_wind) != len(pressure):
         u_wind = None
     if v_wind is not None and len(v_wind) != len(pressure):
@@ -1048,6 +1046,8 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
         )
         dewpoint_source = "derived from model pressure-level relative humidity"
 
+    if not (len(pressure) == len(temperature) == len(dewpoint)):
+        raise RuntimeError("Pressure, temperature, and dewpoint profile lengths do not match.")
     order = np.argsort(pressure)[::-1]
     pressure = pressure[order]
     temperature = temperature[order]
