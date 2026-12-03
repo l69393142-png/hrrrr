@@ -424,6 +424,8 @@ def extract_grid(model: str, field: str, cycle: datetime, hour: int, stride: int
     if allowed_models and model not in allowed_models:
         raise HTTPException(400, f"{field} is only available from {allowed_models}.")
     hour = normalize_forecast_hour(model, hour)
+    if not forecast_hour_is_supported(model, hour):
+        raise HTTPException(400, f"{model.upper()} forecast hour {hour} is not an available output step.")
     group = spec["group"]
     pattern = spec.get("model_patterns", {}).get(model, spec["pattern"])
     h = make_model(model, cycle, hour, group)
@@ -707,6 +709,8 @@ def extract_point(model: str, field: str, cycle: datetime, hour: int, latitude: 
         raise HTTPException(400, f"{field} is only available from {allowed_models}.")
 
     hour = normalize_forecast_hour(model, hour)
+    if not forecast_hour_is_supported(model, hour):
+        raise HTTPException(400, f"{model.upper()} forecast hour {hour} is not an available output step.")
     max_hour = MODEL_CONFIG[model]["max_forecast_hour"]
     if model in {"hrrr", "rrfs"} and cycle.hour not in {0, 6, 12, 18}:
         max_hour = 18
@@ -952,6 +956,14 @@ def point_consensus(
     samples = []
     for run in request.runs:
         cycle = parse_cycle(run.cycle)
+        if not forecast_hour_is_supported(run.model, normalize_forecast_hour(run.model, run.hour)):
+            samples.append({
+                "model": run.model,
+                "field": request.field,
+                "available": False,
+                "reason": "Requested forecast hour is not an available output step for this model.",
+            })
+            continue
         try:
             sample = extract_point(
                 run.model,
