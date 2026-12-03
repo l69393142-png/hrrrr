@@ -1,6 +1,6 @@
 import sys
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -9,6 +9,7 @@ from app import (
     MODEL_CONFIG,
     available_fields,
     field_is_present,
+    extract_grid_for_valid_time,
     forecast_hour_is_supported,
     make_model,
     model_inventory,
@@ -170,3 +171,63 @@ def test_ifs_additional_pressure_level_inventory_selectors():
     assert field_is_present([":gh:700:pl:g:0001:od:fc:oper"], "hgt700", "ifs")
     assert field_is_present([":gh:300:pl:g:0001:od:fc:oper"], "hgt300", "ifs")
     assert field_is_present([":gh:250:pl:g:0001:od:fc:oper"], "hgt250", "ifs")
+
+
+
+def test_gfs_valid_time_falls_back_to_previous_completed_cycle(monkeypatch):
+    latest = datetime(2026, 12, 3, 0, tzinfo=timezone.utc)
+    previous = latest - timedelta(hours=6)
+    target = latest + timedelta(hours=228)
+    calls = []
+
+    monkeypatch.setattr("app.discover_latest_cycle", lambda model: (latest, {}, None))
+
+    def fake_extract(model, field, cycle, hour, stride):
+        calls.append((cycle, hour))
+        if cycle == latest:
+            raise ValueError("F228 has not been published yet")
+        if cycle == previous and hour == 234:
+            return {
+                "available": True,
+                "cycle": cycle.isoformat().replace("+00:00", "Z"),
+                "forecast_hour": hour,
+                "valid_time": target.isoformat().replace("+00:00", "Z"),
+            }
+        return {"available": False, "reason": "not present"}
+
+    monkeypatch.setattr("app.extract_grid", fake_extract)
+    result = extract_grid_for_valid_time(
+        "gfs", "hgt500", target.isoformat().replace("+00:00", "Z"), 100
+    )
+    assert result["available"] is True
+    assert result["forecast_hour"] == 234
+    assert result["cycle_fallback_hours"] == 6
+    assert parse_cycle(result["valid_time"]) == target
+    assert calls[0] == (latest, 228)
+
+
+def test_ifs_valid_time_falls_back_to_previous_00z_cycle(monkeypatch):
+    latest = datetime(2026, 12, 3, 12, tzinfo=timezone.utc)
+    previous = latest - timedelta(hours=12)
+    target = latest + timedelta(hours=228)
+
+    monkeypatch.setattr("app.discover_latest_cycle", lambda model: (latest, {}, None))
+
+    def fake_extract(model, field, cycle, hour, stride):
+        if cycle == previous and hour == 240:
+            return {
+                "available": True,
+                "cycle": cycle.isoformat().replace("+00:00", "Z"),
+                "forecast_hour": hour,
+                "valid_time": target.isoformat().replace("+00:00", "Z"),
+            }
+        raise ValueError("forecast hour is not yet published")
+
+    monkeypatch.setattr("app.extract_grid", fake_extract)
+    result = extract_grid_for_valid_time(
+        "ifs", "hgt500", target.isoformat().replace("+00:00", "Z"), 100
+    )
+    assert result["available"] is True
+    assert result["forecast_hour"] == 240
+    assert result["cycle_fallback_hours"] == 12
+    assert parse_cycle(result["valid_time"]) == target
