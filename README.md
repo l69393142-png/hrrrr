@@ -33,10 +33,12 @@ used by these adapters.
 The API checks the actual GRIB inventory before returning a field:
 
 - Thermodynamics: `sbcape`, `sbcin`, `mlcape`, `mucape`, `mucin`
-- Reflectivity/precipitation: `refc`, `precip`
-- Wind speed: `wind_sfc`, `wind_850`, `wind_700`, `wind_500`
-- Temperature/moisture: `t2m`, `td2m`, `t850`, `td850`, `rh700`
-- Pressure/heights: `mslp`, `hgt500`
+- Reflectivity/precipitation: `refc`, `precip`, `maxref_1km`
+- Wind speed: surface, 925, 850, 700, 500, 300, and 250 mb
+- Storm diagnostics: `srh_0_1`, `srh_0_3`, `maxuphl_2_5`, `gust`
+- Temperature/moisture: 2 m, 850 mb, and 700 mb temperature/dewpoint; 700/850/500 mb RH
+- Pressure/heights: `mslp`, 850/700/500/300/250 mb heights, `freezing_level`
+- Other: `pwat`, `snow_accum`, `snow_depth`, 700/500 mb vertical velocity
 
 A field may be absent in a particular model run. Absent fields are returned as
 unavailable; missing values are never filled with zero. Wind speed is only returned
