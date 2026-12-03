@@ -4,7 +4,10 @@ import time
 import urllib.request
 
 
-URL = "https://hrrrr.onrender.com/model-status"
+BASE_URL = "https://hrrrr.onrender.com"
+URL = BASE_URL + "/model-status"
+PROBABILITY_URL = BASE_URL + "/probability-status"
+EXPECTED_MODELS = {"hrrr", "rap", "rrfs", "refs", "gfs", "ifs"}
 
 
 def main():
@@ -19,6 +22,16 @@ def main():
                 payload = json.loads(response.read().decode("utf-8"))
 
             models = payload.get("models", {})
+            if set(models) != EXPECTED_MODELS:
+                raise SystemExit(f"Unexpected model catalog: {sorted(models)}")
+
+            probability_request = urllib.request.Request(
+                PROBABILITY_URL,
+                headers={"User-Agent": "SkyCommand-Model-Refresh/1.0"},
+            )
+            with urllib.request.urlopen(probability_request, timeout=60) as response:
+                probability_status = json.loads(response.read().decode("utf-8"))
+
             available = {
                 name: item for name, item in models.items()
                 if item.get("status") == "available"
@@ -27,6 +40,7 @@ def main():
                 "checked_at": payload.get("checked_at"),
                 "overall_status": payload.get("status"),
                 "available_model_count": len(available),
+                "probability_model_status": probability_status,
                 "models": {
                     name: {
                         "status": item.get("status"),
