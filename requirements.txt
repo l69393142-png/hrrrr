@@ -7,3 +7,4 @@ eccodes
 numpy
 pydantic>=2.0
 pandas
+scikit-learn>=1.8.0
