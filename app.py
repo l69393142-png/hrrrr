@@ -527,7 +527,7 @@ def root():
         "version": VERSION,
         "status": "online",
         "models": list(MODEL_CONFIG),
-        "endpoints": ["/status", "/model-status", "/health", "/catalog", "/field", "/point-consensus"],
+        "endpoints": ["/status", "/model-status", "/health", "/catalog", "/field", "/point-consensus", "/forecast-consensus"],
     }
 
 
@@ -774,6 +774,117 @@ class ConsensusRequest(BaseModel):
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
     runs: list[ModelRun] = Field(min_length=1, max_length=6)
+
+
+class ForecastConsensusRequest(BaseModel):
+    field: str
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
+    valid_time: str
+    models: list[Literal["hrrr", "rap", "rrfs", "refs", "gfs", "ifs"]] = Field(
+        default_factory=lambda: list(MODEL_CONFIG),
+        min_length=1,
+        max_length=6,
+    )
+
+
+def forecast_hour_is_supported(model: str, hour: int) -> bool:
+    if hour < 0 or hour > MODEL_CONFIG[model]["max_forecast_hour"]:
+        return False
+    if model in {"rrfs", "refs"}:
+        return hour % 3 == 0 or (model == "refs" and hour == 1)
+    if model == "gfs" and hour > 120:
+        return hour % 3 == 0 if hour <= 240 else hour % 6 == 0
+    if model == "ifs":
+        return hour % 3 == 0 if hour <= 144 else hour % 6 == 0
+    return True
+
+
+@app.post("/forecast-consensus")
+
+
+@app.post("/forecast-consensus")
+def forecast_consensus(
+    request: ForecastConsensusRequest,
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+):
+    authorize(x_api_key)
+    if request.field not in FIELD_SPECS:
+        raise HTTPException(400, f"Unsupported field. Choose from {list(FIELD_SPECS)}.")
+
+    target_time = parse_cycle(request.valid_time)
+    samples = []
+    for model in request.models:
+        cycle, _inventories, error = discover_latest_cycle(model)
+        if cycle is None:
+            samples.append({
+                "model": model,
+                "available": False,
+                "reason": error or "No recent model cycle found.",
+            })
+            continue
+
+        hour = int((target_time - cycle).total_seconds() // 3600)
+        if target_time < cycle or not forecast_hour_is_supported(model, hour):
+            samples.append({
+                "model": model,
+                "available": False,
+                "cycle": cycle.isoformat().replace("+00:00", "Z"),
+                "forecast_hour": hour,
+                "reason": "No supported forecast hour from the latest available cycle matches this valid time.",
+            })
+            continue
+
+        try:
+            sample = extract_point(
+                model,
+                request.field,
+                cycle,
+                hour,
+                request.latitude,
+                request.longitude,
+            )
+            samples.append(sample)
+        except Exception as exc:
+            samples.append({
+                "model": model,
+                "field": request.field,
+                "available": False,
+                "cycle": cycle.isoformat().replace("+00:00", "Z"),
+                "forecast_hour": hour,
+                "reason": str(exc)[:180],
+            })
+
+    usable = [item for item in samples if item.get("available")]
+    units = {item.get("units") for item in usable}
+    valid_times = {item.get("valid_time") for item in usable}
+    compatible = len(units) == 1 and None not in units and len(valid_times) == 1
+    values = [float(item["value"]) for item in usable] if compatible else []
+
+    blend = None
+    if values:
+        blend = {
+            "method": "unweighted model median",
+            "value": float(np.median(values)),
+            "units": next(iter(units)),
+            "minimum": float(np.min(values)),
+            "maximum": float(np.max(values)),
+            "spread": float(np.max(values) - np.min(values)),
+            "model_count": len(values),
+            "model_names": [item["model"] for item in usable],
+            "interpretation": "Descriptive numerical model consensus, not a calibrated severe-weather probability.",
+        }
+
+    return {
+        "field": request.field,
+        "requested_valid_time": target_time.isoformat().replace("+00:00", "Z"),
+        "latitude": request.latitude,
+        "longitude": request.longitude,
+        "blend_available": blend is not None and len(values) >= 2,
+        "blend": blend,
+        "samples": samples,
+        "note": "Models are included only when their latest available run contains the requested valid time and field. No missing values are filled or extrapolated.",
+    }
 
 
 @app.post("/point-consensus")
