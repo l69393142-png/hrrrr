@@ -274,6 +274,11 @@ def make_model(model: str, cycle: datetime, hour: int, group: str):
     }
     if model in {"rrfs", "refs"}:
         kwargs["domain"] = "conus"
+    # Since 2026-10-20, Herbie's default IFS product is the 0.1° surface
+    # file. Pressure-level soundings and wind fields must explicitly request
+    # the separate levtype="pl" product.
+    if model == "ifs" and group == "prs":
+        kwargs["levtype"] = "pl"
     return Herbie(**kwargs)
 
 
@@ -990,35 +995,45 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
         pd.DataFrame({"latitude": [latitude], "longitude": [longitude]}),
         method="nearest",
     )
-    pressure_name = next(
-        (
-            name for name in picked.coords
-            if "isobaric" in name.lower() or name.lower() == "pressure"
-        ),
-        None,
-    )
-    if pressure_name is None:
-        pressure_name = next(
-            (
-                name for name in picked.dims
-                if "isobaric" in name.lower() or name.lower() == "pressure"
-            ),
-            None,
+    pressure_candidates = [
+        name for name in list(picked.coords) + list(picked.dims)
+        if "isobaric" in name.lower() or name.lower() == "pressure"
+    ]
+    pressure_candidates = list(dict.fromkeys(
+        name for name in pressure_candidates if name in picked
+    ))
+    temperature_candidates = []
+    for candidate_name in pressure_candidates:
+        candidate_variable = _profile_variable(
+            picked, {"t", "tmp", "temperature", "air_temperature"},
+            candidate_name, {130}
         )
-    if pressure_name is None or pressure_name not in picked:
+        candidate_values = _profile_values(candidate_variable)
+        if candidate_values is not None:
+            temperature_candidates.append(
+                (len(candidate_values), candidate_name, candidate_variable)
+            )
+    if not temperature_candidates:
         raise RuntimeError(
-            "The selected point has no pressure-level coordinate. "
+            "No temperature profile matched a usable isobaric pressure coordinate. "
             f"Available dimensions: {dict(picked.sizes)}"
         )
 
-    pressure = np.asarray(picked[pressure_name].values).squeeze()
-    pressure_units = str(picked[pressure_name].attrs.get("units", "")).lower()
-    if "pa" in pressure_units and "hpa" not in pressure_units:
-        pressure = pressure / 100.0
-
-    temperature_var = _profile_variable(
-        picked, {"t", "tmp", "temperature", "air_temperature"}, pressure_name, {130}
+    # GRIB can contain multiple isobaric coordinate systems/hypercubes.
+    # Select the temperature profile with the greatest number of levels,
+    # rather than accidentally using a sparse upper-stratosphere coordinate.
+    _, pressure_name, temperature_var = max(
+        temperature_candidates, key=lambda item: item[0]
     )
+    pressure_raw = np.asarray(picked[pressure_name].values).squeeze()
+    pressure_units = str(picked[pressure_name].attrs.get("units", "")).lower()
+    pressure = np.asarray(pressure_raw, dtype=float)
+    if "pa" in pressure_units and "hpa" not in pressure_units:
+        # Some GRIB decoders expose isobaricInhPa values with a Pa label.
+        # Convert only when the coordinate magnitude confirms values are Pa.
+        if np.isfinite(pressure).any() and np.nanmax(np.abs(pressure)) > 2000:
+            pressure = pressure / 100.0
+
     dewpoint_var = _profile_variable(
         picked, {"d", "dpt", "td", "dewpoint", "dew_point_temperature"}, pressure_name, {168}
     )
@@ -1195,8 +1210,9 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
     if surface_pressure_error:
         errors["surface_pressure"] = surface_pressure_error
     errors["profile_debug"] = (
-        f"surface_pressure_hpa={surface_pressure_hpa}; pressure_shape={pressure.shape}; "
-        f"temperature_shape={temperature.shape}; dewpoint_shape={dewpoint.shape}; "
+        f"surface_pressure_hpa={surface_pressure_hpa}; pressure_name={pressure_name}; "
+        f"pressure_units={pressure_units}; pressure_raw_head={np.asarray(pressure_raw).reshape(-1)[:5].tolist()}; "
+        f"pressure_shape={pressure.shape}; temperature_shape={temperature.shape}; dewpoint_shape={dewpoint.shape}; "
         f"pressure_head={pressure[:5].tolist()}; pressure_tail={pressure[-5:].tolist()}"
     )
 
