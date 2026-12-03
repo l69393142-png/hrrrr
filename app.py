@@ -201,6 +201,7 @@ def make_model(model: str, cycle: datetime, hour: int, group: str):
         "model": config["herbie_model"],
         "product": product,
         "fxx": normalize_forecast_hour(model, hour),
+        "priority": ["aws", "nomads"],
     }
     if model in {"rrfs", "refs"}:
         kwargs["domain"] = "conus"
