@@ -42,14 +42,16 @@ export default async function (req: Request): Promise<Response> {
   if (!MODELS.has(model)) return Response.json({ error: "Model must be hrrr, rap, or rrfs." }, { status: 400 });
   if (!FIELDS.has(field)) return Response.json({ error: "Unsupported model field.", supportedFields: [...FIELDS] }, { status: 400 });
   if (!cycle || Number.isNaN(Date.parse(cycle))) return Response.json({ error: "A valid ISO cycle timestamp is required." }, { status: 400 });
-  if (!/^\\d+$/.test(hour) || !/^\\d+$/.test(stride) || Number(stride) < 1 || Number(stride) > 30) {
+  if (!/^\d+$/.test(hour) || !/^\d+$/.test(stride) || Number(stride) < 1 || Number(stride) > 30) {
     return Response.json({ error: "Invalid forecast hour or stride." }, { status: 400 });
   }
 
   const maxHour = model === "rap" ? 21 : model === "hrrr" ? 48 : 84;
-  if (Number(hour) > maxHour) return Response.json({ error: `${model.toUpperCase()} forecast hour must be 0-${maxHour}.` }, { status: 400 });
+  if (Number(hour) > maxHour) {
+    return Response.json({ error: model.toUpperCase() + " forecast hour must be 0-" + maxHour + "." }, { status: 400 });
+  }
 
-  const target = new URL(`${bridge.replace(/\\/$/, "")}/field`);
+  const target = new URL(bridge.replace(/\/$/, "") + "/field");
   target.searchParams.set("model", model);
   target.searchParams.set("field", field);
   target.searchParams.set("cycle", cycle);
