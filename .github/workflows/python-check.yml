@@ -21,6 +21,8 @@ jobs:
         run: python -m py_compile app.py
       - name: Run unit tests
         run: pytest -q
+      - name: Inspect live REFS probability product inventory
+        run: python scripts/inspect_refs_prob_inventory.py
       - name: Smoke test deployed model-status endpoint
         run: |
           python - <<'PY'
