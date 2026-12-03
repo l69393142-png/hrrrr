@@ -14,12 +14,12 @@ from herbie import Herbie
 
 app = FastAPI(
     title="SkyCommand Multi-Model Weather Engine",
-    version="2.0.0",
-    description="Authenticated NOAA HRRR, RAP, and RRFS GRIB2 extraction API."
+    version="3.0.0",
+    description="Authenticated six-model severe-weather guidance API with native GRIB2 extraction and multi-model consensus."
 )
 
 SERVICE = "skycommand-model-engine"
-VERSION = "2.0.0"
+VERSION = "3.0.0"
 
 # Model products are deliberately explicit. RAP uses one pressure-level
 # product containing both surface and pressure-level fields.
