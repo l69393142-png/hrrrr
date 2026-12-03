@@ -13,12 +13,10 @@ formula is not a calibrated tornado probability.
 ## Required CSV columns
 
 Each row represents a defined geographic grid cell and forecast valid time.
-The CSV must include:
-
-- `valid_time` (UTC timestamp)
+The CSV must include `case_id` (shared by every row from the same event/day),
+`label_quality` (`quality_controlled` or `reviewed`), and `valid_time` (UTC timestamp).
 - Predictor columns listed in `train_probability_models.py`
-- Binary event labels: `tornado_event`, `significant_tornado_event`,
-  `severe_wind_event`, `severe_hail_event`
+- Binary event labels, where `0` means a verified non-event and `1` means a verified event: `tornado_event`, `significant_tornado_event`, `severe_wind_event`, `severe_hail_event`. Unknown labels must be blank/NA, never converted to zero.
 
 Predictors include native model CAPE/CIN, lowest-model-level parcel diagnostics,
 ML/MU CAPE/CIN, 0–1/0–3 km SRH, 0–1/0–3/0–6 km bulk shear, LCL/LFC/EL heights,
@@ -28,10 +26,13 @@ environmental threshold probabilities, forecast hour, and model agreement.
 Every feature must be computed from real model data and must use only information
 available at the forecast issuance time.
 
-Labels should be created from quality-controlled SPC/NCEI reports and tornado
-tracks using documented space/time matching rules. Deduplicate reports, account
-for reporting bias, and retain a case-level identifier to prevent neighboring
-grid cells from leaking the same event across train/test partitions.
+Labels must come from quality-controlled/reviewed SPC/NCEI reports and tornado
+tracks using documented space/time matching rules. Preliminary reports are not
+training truth. A negative label must be supported by a reviewed observation
+window and coverage policy; no report is not automatically a non-event.
+Deduplicate reports, account for reporting bias, and assign the same `case_id`
+to all neighboring grid cells and forecast leads associated with one event/day.
+The trainer filters out preliminary/unreviewed rows and unknown labels.
 
 ## Train
 
@@ -42,9 +43,9 @@ python -m pip install -r ml/requirements.txt
 python ml/train_probability_models.py --input curated_training_rows.csv --output-dir trained_models
 ```
 
-The script sorts samples by valid time, trains on the earliest 80%, and
-evaluates on the latest 20%. Calibration uses chronological TimeSeriesSplit
-folds. It writes one model per hazard plus Brier score, log loss, ROC-AUC,
+The script sorts unique case groups by valid time, trains on the earliest 80%
+of cases, and evaluates on the latest 20%. Calibration folds are also split by
+case group, so neighboring cells from the same event cannot leak across folds. It writes one model per hazard plus Brier score, log loss, ROC-AUC,
 average precision, and reliability-bin data.
 
 The script refuses to train a hazard model if it lacks enough positive and
