@@ -113,7 +113,7 @@ def make_model(model: str, cycle: datetime, hour: int, group: str):
         "product": product,
         "fxx": hour,
     }
-    if model == "rrfs":
+    if model in {"rrfs", "refs"}:
         kwargs["domain"] = "conus"
     return Herbie(**kwargs)
 
