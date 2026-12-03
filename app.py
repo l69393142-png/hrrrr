@@ -6,6 +6,7 @@ from functools import lru_cache
 from typing import Literal
 
 import numpy as np
+import pandas as pd
 from fastapi import FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from herbie import Herbie
@@ -575,6 +576,119 @@ def get_field(
         raise HTTPException(502, f"{model.upper()} extraction failed: {str(exc)[:350]}")
 
 
+def extract_point(model: str, field: str, cycle: datetime, hour: int, latitude: float, longitude: float):
+    if model not in MODEL_CONFIG:
+        raise HTTPException(400, f"Unsupported model: {model}.")
+    if field not in FIELD_SPECS:
+        raise HTTPException(400, f"Unsupported field: {field}.")
+
+    spec = FIELD_SPECS[field]
+    allowed_models = spec.get("models")
+    if allowed_models and model not in allowed_models:
+        raise HTTPException(400, f"{field} is only available from {allowed_models}.")
+
+    hour = normalize_forecast_hour(model, hour)
+    max_hour = MODEL_CONFIG[model]["max_forecast_hour"]
+    if model in {"hrrr", "rrfs"} and cycle.hour not in {0, 6, 12, 18}:
+        max_hour = 18
+    if hour < 0 or hour > max_hour:
+        raise HTTPException(400, f"{model.upper()} forecast hour must be 0-{max_hour} for this cycle.")
+
+    group = spec["group"]
+    pattern = spec["pattern"]
+    h = make_model(model, cycle, hour, group)
+    messages = inventory_text(h)
+    if not field_is_present(messages, field):
+        return {
+            "available": False,
+            "model": model,
+            "field": field,
+            "reason": "Field is not present in this model cycle/product inventory.",
+        }
+
+    ds = h.xarray(pattern)
+    if ds is None or not ds.data_vars:
+        raise RuntimeError("The GRIB selector matched but no data variables decoded.")
+
+    data_vars = [
+        (name, var)
+        for name, var in ds.data_vars.items()
+        if name != "gribfile_projection" and var.ndim >= 2
+    ]
+    if not data_vars:
+        raise RuntimeError("No horizontal data variable was decoded.")
+
+    if field in WIND_FIELDS:
+        def component_var(component):
+            for name, var in data_vars:
+                attrs = var.attrs
+                short = str(attrs.get("GRIB_shortName", "")).lower()
+                long_name = str(attrs.get("GRIB_name", "")).lower()
+                key = name.lower()
+                if component == "u" and (
+                    key in {"u", "u10", "10u", "ugrd"} or short == "u"
+                    or "u-component of wind" in long_name
+                ):
+                    return var
+                if component == "v" and (
+                    key in {"v", "v10", "10v", "vgrd"} or short == "v"
+                    or "v-component of wind" in long_name
+                ):
+                    return var
+            return None
+
+        u_var = component_var("u")
+        v_var = component_var("v")
+        if u_var is None or v_var is None:
+            raise RuntimeError("Wind speed requires both U and V components.")
+        ds = ds.assign(skycommand_wind_speed=np.hypot(u_var, v_var))
+        variable_name = "skycommand_wind_speed"
+        units = "m/s"
+    else:
+        variable_name, variable = data_vars[0]
+        units = str(variable.attrs.get("units", "unknown"))
+
+    points = pd.DataFrame({
+        "latitude": [latitude],
+        "longitude": [longitude],
+    })
+    picked = ds.herbie.pick_points(points, method="nearest")
+    value = float(np.asarray(picked[variable_name].values).squeeze())
+    if not np.isfinite(value):
+        raise RuntimeError("Nearest native grid cell has no finite value.")
+
+    if field.startswith("refs_prob_"):
+        if value < 0 or value > 100:
+            raise RuntimeError("REFS probability value is outside the expected 0-100 percent range.")
+        units = "%"
+
+    actual_lat = float(np.asarray(picked["latitude"].values).squeeze())
+    actual_lon = float(np.asarray(picked["longitude"].values).squeeze())
+    actual_lon = ((actual_lon + 180.0) % 360.0) - 180.0
+    distance_km = float(np.asarray(picked["point_grid_distance"].values).squeeze())
+    valid_time = cycle + timedelta(hours=hour)
+
+    return {
+        "available": True,
+        "model": model,
+        "field": field,
+        "value": value,
+        "units": units,
+        "cycle": cycle.isoformat().replace("+00:00", "Z"),
+        "forecast_hour": hour,
+        "valid_time": valid_time.isoformat().replace("+00:00", "Z"),
+        "grid_latitude": actual_lat,
+        "grid_longitude": actual_lon,
+        "distance_km": distance_km,
+        "resolution_km": MODEL_CONFIG[model]["resolution_km"],
+        "sampling": "nearest native model grid point",
+        "product_type": (
+            "REFS neighborhood probability of an environmental parameter threshold"
+            if field.startswith("refs_prob_") else "deterministic or ensemble-mean model field"
+        ),
+    }
+
+
 class ModelRun(BaseModel):
     model: Literal["hrrr", "rap", "rrfs", "refs"]
     cycle: str
@@ -604,44 +718,19 @@ def point_consensus(
     for run in request.runs:
         cycle = parse_cycle(run.cycle)
         try:
-            grid = extract_grid(run.model, request.field, cycle, run.hour, 5)
-            if not grid.get("available"):
-                samples.append({
-                    "model": run.model,
-                    "available": False,
-                    "reason": grid.get("reason"),
-                })
-                continue
-
-            lats = np.asarray(grid["latitudes"], dtype=float)
-            lons = np.asarray(grid["longitudes"], dtype=float)
-            vals = np.asarray(
-                [np.nan if v is None else v for v in grid["values"]],
-                dtype=float,
+            sample = extract_point(
+                run.model,
+                request.field,
+                cycle,
+                run.hour,
+                request.latitude,
+                request.longitude,
             )
-            coslat = max(0.01, float(np.cos(np.deg2rad(request.latitude))))
-            distance = (lats - request.latitude) ** 2 + (
-                (lons - request.longitude) * coslat
-            ) ** 2
-            distance[~np.isfinite(vals)] = np.inf
-            distance[~np.isfinite(distance)] = np.inf
-            index = int(np.argmin(distance))
-            if not np.isfinite(distance[index]):
-                raise RuntimeError("No valid grid cell near requested point.")
-
-            samples.append({
-                "model": run.model,
-                "available": True,
-                "value": float(vals[index]),
-                "units": grid["units"],
-                "cycle": grid["cycle"],
-                "valid_time": grid["valid_time"],
-                "grid_resolution_km": grid["resolution_km"],
-                "distance_degrees_approx": float(np.sqrt(distance[index])),
-            })
+            samples.append(sample)
         except Exception as exc:
             samples.append({
                 "model": run.model,
+                "field": request.field,
                 "available": False,
                 "reason": str(exc)[:180],
             })
@@ -671,8 +760,9 @@ def point_consensus(
             "mean": mean,
             "spread": spread,
             "model_count": len(values),
-            "method": "Unweighted median and spread of supplied model point samples.",
+            "method": "Unweighted median and spread of native-grid nearest-point samples.",
             "valid_time_note": "Consensus is calculated only when every available model sample has the same valid_time. Different valid times are never blended.",
         },
         "guidance_classification": "experimental model consensus only; not a calibrated severe-weather probability",
     }
+
