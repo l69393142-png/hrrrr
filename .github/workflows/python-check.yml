@@ -44,6 +44,33 @@ jobs:
         run: python scripts/live_model_field_smoke.py
       - name: Calculate live HRRR GFS and IFS soundings
         run: python scripts/live_sounding_smoke.py
+      - name: Smoke test calibrated probability readiness endpoint
+        run: |
+          python - <<'PY'
+          import json
+          import time
+          import urllib.request
+
+          url = "https://hrrrr.onrender.com/probability-status"
+          last_error = None
+          for attempt in range(12):
+              try:
+                  with urllib.request.urlopen(url, timeout=30) as response:
+                      payload = json.loads(response.read().decode("utf-8"))
+                  assert payload["status"] in {"not_trained", "insufficient_data", "research_candidate", "operational"}
+                  assert payload["target_probability_display_range"] == [1, 90]
+                  assert isinstance(payload["operational"], bool)
+                  if payload["status"] != "operational":
+                      assert payload["operational"] is False
+                  print(json.dumps(payload, indent=2))
+                  break
+              except Exception as exc:
+                  last_error = exc
+                  print(f"Probability readiness attempt {attempt + 1}/12: {exc}")
+                  time.sleep(10)
+          else:
+              raise SystemExit(f"Probability readiness smoke test failed: {last_error}")
+          PY
       - name: Smoke test deployed model-status endpoint
         run: |
           python - <<'PY'
