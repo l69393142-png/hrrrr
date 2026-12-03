@@ -891,13 +891,27 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
     h = make_model(model, cycle, hour, "prs")
     selector = r":(t|d|u|v|gh):" if model == "ifs" else r":(TMP|DPT|UGRD|VGRD|HGT):"
     decoded = h.xarray(selector)
+
+    def has_pressure_levels(dataset):
+        if dataset is None or not hasattr(dataset, "data_vars") or not dataset.data_vars:
+            return False
+        names = {str(name).lower() for name in list(dataset.coords) + list(dataset.dims)}
+        return any("isobaric" in name or name == "pressure" for name in names)
+
     if isinstance(decoded, (list, tuple)):
-        datasets = [
-            item for item in decoded
-            if item is not None and hasattr(item, "data_vars") and item.data_vars
-        ]
+        # cfgrib can return multiple hypercubes for one selector. Keep only
+        # pressure-level datasets; surface/height-above-ground hypercubes
+        # must never be merged into the vertical sounding profile.
+        datasets = [item for item in decoded if has_pressure_levels(item)]
         if not datasets:
-            raise RuntimeError("No pressure-level GRIB datasets decoded for this sounding.")
+            dimensions = [
+                dict(item.sizes) for item in decoded
+                if item is not None and hasattr(item, "sizes")
+            ]
+            raise RuntimeError(
+                "No isobaric pressure-level GRIB datasets decoded for this sounding. "
+                f"Available dataset dimensions: {dimensions[:8]}"
+            )
         ds = xr.merge(
             datasets,
             compat="override",
@@ -906,6 +920,12 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
         )
     else:
         ds = decoded
+        if not has_pressure_levels(ds):
+            dimensions = dict(ds.sizes) if ds is not None and hasattr(ds, "sizes") else {}
+            raise RuntimeError(
+                "Decoded GRIB dataset has no isobaric pressure coordinate. "
+                f"Available dimensions: {dimensions}"
+            )
 
     if ds is None or not ds.data_vars:
         raise RuntimeError("No pressure-level fields decoded for this sounding.")
