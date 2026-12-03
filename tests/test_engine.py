@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import (
     FIELD_SPECS,
     MODEL_CONFIG,
+    detect_eml_layer,
     available_fields,
     field_is_present,
     extract_grid_for_valid_time,
@@ -131,7 +132,8 @@ def test_hazard_probabilities_stay_disabled_until_calibrated_model_exists():
     assert status["status"] == "not_trained"
     assert status["operational"] is False
     assert set(status["hazards"]) == {
-        "tornado", "significant_tornado", "severe_wind", "large_hail"
+        "tornado", "significant_tornado", "severe_wind", "significant_wind",
+        "severe_hail", "significant_hail"
     }
     assert status["target_probability_display_range"] == [1, 90]
 
