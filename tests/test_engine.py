@@ -13,10 +13,12 @@ from app import (
 
 
 def test_all_three_models_are_configured():
-    assert set(MODEL_CONFIG) == {"hrrr", "rap", "rrfs"}
+    assert set(MODEL_CONFIG) == {"hrrr", "rap", "rrfs", "refs"}
     assert MODEL_CONFIG["rap"]["products"]["sfc"] == "awp130pgrb"
     assert MODEL_CONFIG["rrfs"]["products"]["sfc"] == "2dfld"
     assert MODEL_CONFIG["rrfs"]["products"]["prs"] == "prslev"
+    assert MODEL_CONFIG["refs"]["products"]["sfc"] == "mean"
+    assert MODEL_CONFIG["refs"]["cycle_interval"] == 6
 
 
 def test_cycle_parser_normalizes_utc():
