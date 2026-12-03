@@ -58,7 +58,7 @@ MODEL_CONFIG = {
     },
     "gfs": {
         "herbie_model": "gfs",
-        "products": {"sfc": "0p25", "prs": "0p25"},
+        "products": {"sfc": "pgrb2.0p25", "prs": "pgrb2.0p25"},
         "cycle_interval": 6,
         "search_hours": 36,
         "max_forecast_hour": 384,
