@@ -28,6 +28,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 FEATURES = [
+    "temperature_2m_c", "dewpoint_2m_c", "surface_pressure_hpa",
     "sbcape_jkg",
     "sbcin_jkg",
     "lowest_level_cape_jkg",
