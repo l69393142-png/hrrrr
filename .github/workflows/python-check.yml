@@ -23,6 +23,8 @@ jobs:
         run: pytest -q
       - name: Inspect live REFS probability product inventory
         run: python scripts/inspect_refs_prob_inventory.py
+      - name: Decode a real field from HRRR RAP RRFS and REFS
+        run: python scripts/test_live_model_fields.py
       - name: Smoke test deployed model-status endpoint
         run: |
           python - <<'PY'
