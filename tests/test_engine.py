@@ -1,0 +1,41 @@
+from datetime import datetime, timezone
+
+from app import (
+    FIELD_SPECS,
+    MODEL_CONFIG,
+    field_is_present,
+    parse_cycle,
+)
+
+
+def test_all_three_models_are_configured():
+    assert set(MODEL_CONFIG) == {"hrrr", "rap", "rrfs"}
+    assert MODEL_CONFIG["rap"]["products"]["sfc"] == "awp130pgrb"
+    assert MODEL_CONFIG["rrfs"]["products"]["sfc"] == "2dfld"
+    assert MODEL_CONFIG["rrfs"]["products"]["prs"] == "prslev"
+
+
+def test_cycle_parser_normalizes_utc():
+    value = parse_cycle("2026-12-03T12:00:00Z")
+    assert value == datetime(2026, 12, 3, 12, 0, tzinfo=timezone.utc)
+
+
+def test_wind_requires_both_vector_components():
+    only_u = [":UGRD:10 m above ground:"]
+    both = [":UGRD:10 m above ground:", ":VGRD:10 m above ground:"]
+    assert field_is_present(only_u, "wind_sfc") is False
+    assert field_is_present(both, "wind_sfc") is True
+
+
+def test_cape_field_is_inventory_driven():
+    assert field_is_present([":CAPE:surface:"], "sbcape") is True
+    assert field_is_present([], "sbcape") is False
+
+
+def test_field_catalog_has_profile_and_surface_data():
+    expected = {
+        "sbcape", "sbcin", "mlcape", "mucape", "mucin",
+        "wind_sfc", "wind_850", "wind_700", "wind_500",
+        "t2m", "td2m", "t850", "td850", "rh700", "hgt500",
+    }
+    assert expected.issubset(FIELD_SPECS)
