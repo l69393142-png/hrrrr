@@ -11,6 +11,7 @@ from app import (
     ForecastConsensusRequest,
     ModelRun,
     discover_latest_cycle,
+    discover_cycle_for_valid_time,
     extract_grid,
     extract_point,
     forecast_consensus,
@@ -75,18 +76,26 @@ def main():
         "maximum": refs_probability["max"],
     })
 
-    # Verify long-range global pressure-level products, including the IFS
-    # 0.1-degree pressure-level file at forecast hour 228 (Day 10 midpoint).
+    # Verify Day-10 global pressure-level coverage at a fixed valid time.
+    # A newly initialized cycle may not have published its long-lead file yet,
+    # so fall back to the newest earlier cycle that actually contains it.
     for model in ("gfs", "ifs"):
-        cycle = cycles[model]
-        long_field = extract_grid(model, "hgt500", cycle, 228, 100)
+        target_time = cycles[model] + timedelta(hours=228)
+        run_cycle, run_hour, reason = discover_cycle_for_valid_time(
+            model, "hgt500", target_time
+        )
+        if run_cycle is None:
+            raise SystemExit(f"{model}: Day-10 500 mb height unavailable: {reason}")
+        long_field = extract_grid(model, "hgt500", run_cycle, run_hour, 100)
         if not long_field.get("available"):
             raise SystemExit(f"{model}: Day-10 500 mb height failed: {long_field.get('reason')}")
-        if long_field["forecast_hour"] != 228:
-            raise SystemExit(f"{model}: long-range valid hour was mislabeled.")
+        expected_valid = target_time.isoformat().replace("+00:00", "Z")
+        if long_field["valid_time"] != expected_valid:
+            raise SystemExit(f"{model}: Day-10 valid time was not preserved during cycle fallback.")
         print({
             "model": model,
             "field": "hgt500",
+            "cycle": long_field["cycle"],
             "forecast_hour": long_field["forecast_hour"],
             "valid_time": long_field["valid_time"],
             "units": long_field["units"],
