@@ -69,6 +69,18 @@ when both U and V components are present. Grid responses include the two-dimensi
 latitude/longitude arrays, dimensions, units, cycle, forecast hour, valid time,
 resolution, and nulls for missing cells.
 
+## SPC outlook and refresh services
+
+The Base44 function `get-spc-outlooks` proxies official NOAA/SPC Day 1–3
+categorical, tornado, hail, wind, and Day 3 severe probability GIS layers. It
+returns official source geometry and attributes with a 15-minute cache. These
+official SPC products are kept distinct from SkyCommand's future experimental
+guidance.
+
+A separate GitHub Actions workflow checks live model availability every six
+hours and can also be run manually. It refreshes model-cycle metadata only; it
+does not claim to generate calibrated severe-weather probabilities.
+
 ## Authentication
 
 Protected routes require:
