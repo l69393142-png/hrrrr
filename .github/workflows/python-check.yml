@@ -39,6 +39,8 @@ jobs:
                   with urllib.request.urlopen(url, timeout=150) as response:
                       payload = json.loads(response.read().decode("utf-8"))
                   assert set(payload["models"]) == {"hrrr", "rap", "rrfs", "refs"}
+                  available = [name for name, item in payload["models"].items() if item["status"] == "available"]
+                  assert len(available) >= 3, "Fewer than three live model inventories available"
                   print(json.dumps(payload, indent=2))
                   break
               except Exception as exc:
