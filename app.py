@@ -127,6 +127,13 @@ def parse_cycle(value: str) -> datetime:
         )
 
 
+def normalize_forecast_hour(model: str, hour: int) -> int:
+    # REFS files begin at F01; Herbie resolves F00 to F01, so label it honestly.
+    if model == "refs" and hour == 0:
+        return 1
+    return hour
+
+
 def make_model(model: str, cycle: datetime, hour: int, group: str):
     config = MODEL_CONFIG[model]
     product = config["products"][group]
@@ -135,7 +142,7 @@ def make_model(model: str, cycle: datetime, hour: int, group: str):
         "date": cycle_naive,
         "model": config["herbie_model"],
         "product": product,
-        "fxx": hour,
+        "fxx": normalize_forecast_hour(model, hour),
     }
     if model in {"rrfs", "refs"}:
         kwargs["domain"] = "conus"
@@ -171,6 +178,7 @@ def field_is_present(messages, field: str) -> bool:
 def model_inventory(model: str, cycle: datetime, hour: int = 0):
     groups = {}
     by_product = {}
+    hour = normalize_forecast_hour(model, hour)
     for group, product in MODEL_CONFIG[model]["products"].items():
         if product not in by_product:
             by_product[product] = cached_inventory(
@@ -186,6 +194,9 @@ def model_inventory(model: str, cycle: datetime, hour: int = 0):
 def available_fields(model: str, inventories: dict) -> list[str]:
     available = []
     for field, spec in FIELD_SPECS.items():
+        allowed_models = spec.get("models")
+        if allowed_models and model not in allowed_models:
+            continue
         messages = inventories.get(spec["group"], tuple())
         if field_is_present(messages, field):
             available.append(field)
@@ -203,7 +214,7 @@ def discover_latest_cycle(model: str):
         if cycle.hour % interval:
             continue
         try:
-            inventories = model_inventory(model, cycle, 0)
+            inventories = model_inventory(model, cycle, 1 if model == "refs" else 0)
             if any(inventories.values()):
                 return cycle, inventories, None
         except Exception as exc:
@@ -229,8 +240,13 @@ def extract_grid(model: str, field: str, cycle: datetime, hour: int, stride: int
             f"{model.upper()} forecast hour must be 0-{max_hour} for this cycle.",
         )
 
-    group = FIELD_SPECS[field]["group"]
-    pattern = FIELD_SPECS[field]["pattern"]
+    spec = FIELD_SPECS[field]
+    allowed_models = spec.get("models")
+    if allowed_models and model not in allowed_models:
+        raise HTTPException(400, f"{field} is only available from {allowed_models}.")
+    hour = normalize_forecast_hour(model, hour)
+    group = spec["group"]
+    pattern = spec["pattern"]
     h = make_model(model, cycle, hour, group)
     messages = inventory_text(h)
 
