@@ -14,12 +14,13 @@ from app import (
 )
 
 
-def test_all_three_models_are_configured():
+def test_all_four_models_are_configured():
     assert set(MODEL_CONFIG) == {"hrrr", "rap", "rrfs", "refs"}
     assert MODEL_CONFIG["rap"]["products"]["sfc"] == "awp130pgrb"
     assert MODEL_CONFIG["rrfs"]["products"]["sfc"] == "2dfld"
     assert MODEL_CONFIG["rrfs"]["products"]["prs"] == "prslev"
     assert MODEL_CONFIG["refs"]["products"]["sfc"] == "mean"
+    assert MODEL_CONFIG["refs"]["products"]["prob"] == "prob"
     assert MODEL_CONFIG["refs"]["cycle_interval"] == 6
 
 
@@ -46,6 +47,10 @@ def test_field_catalog_has_profile_and_surface_data():
         "wind_sfc", "wind_925", "wind_850", "wind_700", "wind_500",
         "wind_300", "wind_250", "t2m", "td2m", "t850", "td850",
         "rh700", "hgt500", "srh_0_1", "srh_0_3", "pwat", "gust",
+        "refs_prob_cape_gt1000", "refs_prob_cape_gt2000",
+        "refs_prob_cin_lt50", "refs_prob_srh03_gt200",
+        "refs_prob_uphl_gt75", "refs_prob_refc_gt40",
+        "refs_prob_wind10_gt20_6", "refs_prob_vwsh06_gt20_6",
     }
     assert expected.issubset(FIELD_SPECS)
 
