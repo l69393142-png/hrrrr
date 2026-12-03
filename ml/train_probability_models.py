@@ -118,6 +118,13 @@ def reliability_table(y_true, probabilities, bins=10):
     return rows
 
 
+def drop_conflicting_case_labels(frame: pd.DataFrame, target_column: str):
+    """Remove every model row for a case whose reviewed labels disagree."""
+    label_counts = frame.groupby("case_id")[target_column].nunique(dropna=True)
+    conflicting_cases = set(label_counts[label_counts > 1].index)
+    return frame[~frame["case_id"].isin(conflicting_cases)].copy(), conflicting_cases
+
+
 def chronological_case_split(frame, train_fraction=0.80):
     """Split whole event/day cases in time order; never split neighboring cells from one case."""
     case_times = frame.groupby("case_id")["valid_time"].min().sort_values()
@@ -195,12 +202,14 @@ def main():
     }
 
     for target_name, target_column in TARGETS.items():
-        labeled = frame.dropna(subset=[target_column]).sort_values("valid_time").copy()
+        target_frame, conflicting_cases = drop_conflicting_case_labels(frame, target_column)
+        labeled = target_frame.dropna(subset=[target_column]).sort_values("valid_time").copy()
         if labeled["case_id"].nunique() < 10 or len(labeled) < 100:
             metrics["models"][target_name] = {
                 "status": "not_trained",
                 "labeled_rows": int(len(labeled)),
                 "case_count": int(labeled["case_id"].nunique()),
+                "conflicting_cases_excluded": int(len(conflicting_cases)),
                 "reason": "Insufficient quality-controlled labeled cases.",
             }
             continue
