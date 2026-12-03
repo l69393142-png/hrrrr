@@ -9,6 +9,7 @@ from app import (
     MODEL_CONFIG,
     available_fields,
     field_is_present,
+    forecast_hour_is_supported,
     normalize_forecast_hour,
     parse_cycle,
 )
@@ -98,3 +99,19 @@ def test_ifs_wind_requires_u_and_v_components():
     both = [":10u:sfc:g:0001:od:fc:oper", ":10v:sfc:g:0001:od:fc:oper"]
     assert field_is_present(only_u, "wind_sfc", "ifs") is False
     assert field_is_present(both, "wind_sfc", "ifs") is True
+
+
+
+def test_forecast_hour_intervals_for_all_model_families():
+    assert forecast_hour_is_supported("hrrr", 7)
+    assert forecast_hour_is_supported("rap", 21)
+    assert forecast_hour_is_supported("rrfs", 6)
+    assert not forecast_hour_is_supported("rrfs", 7)
+    assert forecast_hour_is_supported("refs", 1)
+    assert forecast_hour_is_supported("gfs", 120)
+    assert forecast_hour_is_supported("gfs", 123)
+    assert forecast_hour_is_supported("gfs", 246)
+    assert not forecast_hour_is_supported("gfs", 247)
+    assert forecast_hour_is_supported("ifs", 144)
+    assert forecast_hour_is_supported("ifs", 150)
+    assert not forecast_hour_is_supported("ifs", 151)
