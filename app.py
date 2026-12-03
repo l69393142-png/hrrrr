@@ -8,6 +8,8 @@ from typing import Literal
 import numpy as np
 import pandas as pd
 import xarray as xr
+import metpy.calc as mpcalc
+from metpy.units import units
 from fastapi import FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from herbie import Herbie
