@@ -135,9 +135,11 @@ the model runs supplied by the caller. Example:
 }
 ```
 
-The service returns each model's nearest gridpoint, valid time, and the median,
-mean, and spread only when the available samples share the same valid time.
-This is transparent model agreement guidance, not a skill-weighted forecast.
+The service uses Herbie's native-grid nearest-point sampler (not a coarse
+downsampled map), returns the actual gridpoint distance and valid time, and
+calculates median, mean, and spread only when at least two available samples
+share the same valid time. This is transparent model agreement guidance, not a
+skill-weighted forecast.
 REFS starts at forecast hour 1; a requested hour 0 is normalized to F01 so
 valid-time metadata does not incorrectly label it as the initialization hour.
 
