@@ -71,11 +71,11 @@ resolution, and nulls for missing cells.
 
 ## SPC outlook and refresh services
 
-The Base44 function `get-spc-outlooks` proxies official NOAA/SPC Day 1–3
-categorical, tornado, hail, wind, and Day 3 severe probability GIS layers. It
-returns official source geometry and attributes with a 15-minute cache. These
-official SPC products are kept distinct from SkyCommand's future experimental
-guidance.
+The Base44 function `get-spc-outlooks` proxies official NOAA/SPC Day 1–2
+categorical, tornado, hail, and wind layers; Day 3 categorical and severe
+probability; and Day 4–8 severe probability GIS layers. It returns official
+source geometry and attributes with a 15-minute cache. Day 9–10 are reserved
+for clearly labeled SkyCommand model guidance, not official SPC outlooks.
 
 A separate GitHub Actions workflow checks live model availability every six
 hours and can also be run manually. It refreshes model-cycle metadata only; it
