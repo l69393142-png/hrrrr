@@ -839,7 +839,7 @@ def ncei_local_time_to_utc(value, timezone_value):
 
 def load_ncei_storm_events(year: int):
     cached = NCEI_CACHE.get(year)
-    if cached and time.monotonic() - cached["timestamp"] < 86400:
+    if cached and time.monotonic() - cached["timestamp"] < 6 * 3600:
         return cached["events"], cached["source_url"]
 
     request = Request(NCEI_INDEX_URL, headers={"User-Agent": "SkyCommand severe-weather research/1.0"})
@@ -884,7 +884,7 @@ def load_ncei_storm_events(year: int):
 
     for row in frame.to_dict("records"):
         event_id = str(row.get("EVENT_ID", "")).strip()
-        if not event_id or event_id.lower() == "nan":
+        if not event_id or event_id.lower() in {"nan", "<na>"}:
             continue
         begin_utc = ncei_local_time_to_utc(
             row.get("BEGIN_DATE_TIME"),
