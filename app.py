@@ -325,7 +325,7 @@ def root():
         "version": VERSION,
         "status": "online",
         "models": list(MODEL_CONFIG),
-        "endpoints": ["/status", "/health", "/catalog", "/field", "/point-consensus"],
+        "endpoints": ["/status", "/model-status", "/health", "/catalog", "/field", "/point-consensus"],
     }
 
 
