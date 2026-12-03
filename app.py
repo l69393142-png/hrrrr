@@ -54,6 +54,25 @@ MODEL_CONFIG = {
         "search_hours": 24,
         "max_forecast_hour": 60,
         "resolution_km": 3,
+        "priority": ["aws", "nomads"],
+    },
+    "gfs": {
+        "herbie_model": "gfs",
+        "products": {"sfc": "0p25", "prs": "0p25"},
+        "cycle_interval": 6,
+        "search_hours": 36,
+        "max_forecast_hour": 384,
+        "resolution_km": 25,
+        "priority": ["aws", "nomads", "google"],
+    },
+    "ifs": {
+        "herbie_model": "ifs",
+        "products": {"sfc": "oper", "prs": "oper"},
+        "cycle_interval": 12,
+        "search_hours": 36,
+        "max_forecast_hour": 240,
+        "resolution_km": 9,
+        "priority": ["ecmwf", "azure", "aws"],
     },
 }
 
@@ -67,20 +86,62 @@ FIELD_SPECS = {
     "mucin": {"group": "sfc", "pattern": r":CIN:180-0 mb above ground:"},
     "refc": {"group": "sfc", "pattern": r":REFC:"},
     "precip": {"group": "sfc", "pattern": r":APCP:"},
-    "wind_sfc": {"group": "sfc", "pattern": r":(UGRD|VGRD):10 m"},
-    "wind_925": {"group": "prs", "pattern": r":(UGRD|VGRD):925 mb"},
-    "wind_850": {"group": "prs", "pattern": r":(UGRD|VGRD):850 mb"},
-    "wind_700": {"group": "prs", "pattern": r":(UGRD|VGRD):700 mb"},
-    "wind_500": {"group": "prs", "pattern": r":(UGRD|VGRD):500 mb"},
-    "wind_300": {"group": "prs", "pattern": r":(UGRD|VGRD):300 mb"},
-    "wind_250": {"group": "prs", "pattern": r":(UGRD|VGRD):250 mb"},
-    "t2m": {"group": "sfc", "pattern": r":TMP:2 m"},
-    "td2m": {"group": "sfc", "pattern": r":DPT:2 m"},
-    "mslp": {"group": "sfc", "pattern": r":PRMSL:mean sea level:"},
-    "t850": {"group": "prs", "pattern": r":TMP:850 mb"},
-    "td850": {"group": "prs", "pattern": r":DPT:850 mb"},
-    "rh700": {"group": "prs", "pattern": r":RH:700 mb"},
-    "hgt500": {"group": "prs", "pattern": r":HGT:500 mb"},
+    "wind_sfc": {
+        "group": "sfc", "pattern": r":(UGRD|VGRD):10 m",
+        "model_patterns": {"ifs": r":(10u|10v):sfc:"}
+    },
+    "wind_925": {
+        "group": "prs", "pattern": r":(UGRD|VGRD):925 mb",
+        "model_patterns": {"ifs": r":(u|v):925:pl:"}
+    },
+    "wind_850": {
+        "group": "prs", "pattern": r":(UGRD|VGRD):850 mb",
+        "model_patterns": {"ifs": r":(u|v):850:pl:"}
+    },
+    "wind_700": {
+        "group": "prs", "pattern": r":(UGRD|VGRD):700 mb",
+        "model_patterns": {"ifs": r":(u|v):700:pl:"}
+    },
+    "wind_500": {
+        "group": "prs", "pattern": r":(UGRD|VGRD):500 mb",
+        "model_patterns": {"ifs": r":(u|v):500:pl:"}
+    },
+    "wind_300": {
+        "group": "prs", "pattern": r":(UGRD|VGRD):300 mb",
+        "model_patterns": {"ifs": r":(u|v):300:pl:"}
+    },
+    "wind_250": {
+        "group": "prs", "pattern": r":(UGRD|VGRD):250 mb",
+        "model_patterns": {"ifs": r":(u|v):250:pl:"}
+    },
+    "t2m": {
+        "group": "sfc", "pattern": r":TMP:2 m",
+        "model_patterns": {"ifs": r":2t:sfc:"}
+    },
+    "td2m": {
+        "group": "sfc", "pattern": r":DPT:2 m",
+        "model_patterns": {"ifs": r":2d:sfc:"}
+    },
+    "mslp": {
+        "group": "sfc", "pattern": r":PRMSL:mean sea level:",
+        "model_patterns": {"ifs": r":msl:sfc:"}
+    },
+    "t850": {
+        "group": "prs", "pattern": r":TMP:850 mb",
+        "model_patterns": {"ifs": r":t:850:pl:"}
+    },
+    "td850": {
+        "group": "prs", "pattern": r":DPT:850 mb",
+        "model_patterns": {"ifs": r":d:850:pl:"}
+    },
+    "rh700": {
+        "group": "prs", "pattern": r":RH:700 mb",
+        "model_patterns": {"ifs": r":r:700:pl:"}
+    },
+    "hgt500": {
+        "group": "prs", "pattern": r":HGT:500 mb",
+        "model_patterns": {"ifs": r":gh:500:pl:"}
+    },
     "t700": {"group": "prs", "pattern": r":TMP:700 mb"},
     "td700": {"group": "prs", "pattern": r":DPT:700 mb"},
     "rh850": {"group": "prs", "pattern": r":RH:850 mb"},
@@ -202,7 +263,7 @@ def make_model(model: str, cycle: datetime, hour: int, group: str):
         "model": config["herbie_model"],
         "product": product,
         "fxx": normalize_forecast_hour(model, hour),
-        "priority": ["aws", "nomads"],
+        "priority": config.get("priority", ["aws", "nomads"]),
     }
     if model in {"rrfs", "refs"}:
         kwargs["domain"] = "conus"
@@ -225,12 +286,17 @@ def cached_inventory(model: str, cycle_iso: str, hour: int, group: str):
     return inventory_text(h)
 
 
-def field_is_present(messages, field: str) -> bool:
-    pattern = FIELD_SPECS[field]["pattern"]
+def field_is_present(messages, field: str, model: str | None = None) -> bool:
+    spec = FIELD_SPECS[field]
+    pattern = spec.get("model_patterns", {}).get(model, spec["pattern"])
     hits = [m for m in messages if re.search(pattern, m, re.IGNORECASE)]
     if field in WIND_FIELDS:
-        has_u = any(re.search(r":UGRD:", m, re.IGNORECASE) for m in hits)
-        has_v = any(re.search(r":VGRD:", m, re.IGNORECASE) for m in hits)
+        if model == "ifs":
+            has_u = any(re.search(r":(?:10u|u):", m, re.IGNORECASE) for m in hits)
+            has_v = any(re.search(r":(?:10v|v):", m, re.IGNORECASE) for m in hits)
+        else:
+            has_u = any(re.search(r":UGRD:", m, re.IGNORECASE) for m in hits)
+            has_v = any(re.search(r":VGRD:", m, re.IGNORECASE) for m in hits)
         return has_u and has_v
     return bool(hits)
 
@@ -258,7 +324,7 @@ def available_fields(model: str, inventories: dict) -> list[str]:
         if allowed_models and model not in allowed_models:
             continue
         messages = inventories.get(spec["group"], tuple())
-        if field_is_present(messages, field):
+        if field_is_present(messages, field, model):
             available.append(field)
     return available
 
@@ -690,7 +756,7 @@ def extract_point(model: str, field: str, cycle: datetime, hour: int, latitude: 
 
 
 class ModelRun(BaseModel):
-    model: Literal["hrrr", "rap", "rrfs", "refs"]
+    model: Literal["hrrr", "rap", "rrfs", "refs", "gfs", "ifs"]
     cycle: str
     hour: int = Field(ge=0, le=84)
 
@@ -699,7 +765,7 @@ class ConsensusRequest(BaseModel):
     field: str
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
-    runs: list[ModelRun] = Field(min_length=1, max_length=4)
+    runs: list[ModelRun] = Field(min_length=1, max_length=6)
 
 
 @app.post("/point-consensus")
