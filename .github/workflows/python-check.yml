@@ -25,6 +25,8 @@ jobs:
         run: python -m compileall -q app.py ml scripts
       - name: Run unit tests
         run: pytest -q
+      - name: Verify reviewed NCEI Storm Events import and UTC conversion
+        run: python scripts/ncei_smoke.py
       - name: Set up Deno for Base44 function checks
         uses: denoland/setup-deno@v2
         with:
