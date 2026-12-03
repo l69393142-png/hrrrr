@@ -1,6 +1,6 @@
-// Example Base44 backend function: functions/getHrrrStatus.js
-// Store HRRR_BRIDGE_URL and SKYCOMMAND_API_TOKEN as Base44 secrets.
-// Do not put tokens in browser/frontend code.
+// Minimal Base44 backend function example.
+// Store HRRR_BRIDGE_URL and SKYCOMMAND_API_TOKEN as Base44 backend secrets.
+// The Render bridge expects X-API-Key (not Authorization: Bearer).
 
 Deno.serve(async (_req) => {
   const bridge = Deno.env.get("HRRR_BRIDGE_URL");
@@ -14,14 +14,21 @@ Deno.serve(async (_req) => {
   }
 
   try {
-    const response = await fetch(`${bridge.replace(/\\/$/, "")}/health`, {
-      headers: { Authorization: `Bearer ${token}` }
+    const response = await fetch(`${bridge.replace(/\/$/, "")}/health`, {
+      headers: { "X-API-Key": token },
+      signal: AbortSignal.timeout(120000)
     });
-    const payload = await response.json();
-    return Response.json(payload, { status: response.status });
-  } catch (error) {
+    const body = await response.text();
+    return new Response(body, {
+      status: response.status,
+      headers: {
+        "Content-Type": response.headers.get("content-type") || "application/json",
+        "Cache-Control": "no-store"
+      }
+    });
+  } catch {
     return Response.json(
-      { error: "Could not reach HRRR bridge", detail: String(error) },
+      { error: "Could not reach HRRR bridge" },
       { status: 502 }
     );
   }
