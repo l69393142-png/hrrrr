@@ -26,8 +26,19 @@ def main():
         if len(profile) < 5:
             raise SystemExit(f"{model}: fewer than five sounding levels decoded")
         if diagnostics.get("mlcape_jkg") is None and diagnostics.get("mucape_jkg") is None:
+            debug = {
+                "surface_2m": sounding.get("surface_2m"),
+                "surface_level_added": sounding.get("surface_level_added"),
+                "pressure_first_last": (
+                    [profile[0].get("pressure_hpa"), profile[-1].get("pressure_hpa")]
+                    if profile else None
+                ),
+                "diagnostics": diagnostics,
+                "diagnostic_errors": sounding.get("diagnostic_errors"),
+                "profile_debug": sounding.get("diagnostic_errors", {}).get("profile_debug"),
+            }
             raise SystemExit(
-                f"{model}: no parcel CAPE diagnostic was produced; errors={sounding.get('diagnostic_errors')}"
+                f"{model}: no parcel CAPE diagnostic was produced; debug={debug}"
             )
 
         result = {
