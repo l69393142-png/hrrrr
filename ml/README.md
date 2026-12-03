@@ -18,7 +18,7 @@ The CSV must include:
 - `case_id` (stable identifier for an independent weather case/outbreak; all neighboring grid cells from the same event must share it)
 - `valid_time` (UTC timestamp)
 - `label_quality` (`quality_controlled` is required for training; preliminary reports are excluded)
-- Predictor columns listed in `train_probability_models.py`
+- Predictor columns listed in `train_probability_models.py`; flatten the archived `surface_conditions` and `diagnostics` objects into these CSV columns
 - Binary event labels: `tornado_event`, `significant_tornado_event`,
   `severe_wind_event`, `severe_hail_event`
 
