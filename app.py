@@ -843,12 +843,25 @@ def extract_point(model: str, field: str, cycle: datetime, hour: int, latitude: 
 
 
 
-def _profile_variable(dataset, short_names, pressure_dim):
+def _profile_variable(dataset, short_names, pressure_dim, param_ids=()):
+    expected_ids = {int(value) for value in param_ids}
     for name, variable in dataset.data_vars.items():
-        short_name = str(variable.attrs.get("GRIB_shortName", "")).lower()
-        if (
-            name.lower() in short_names or short_name in short_names
-        ) and pressure_dim in variable.dims:
+        attrs = variable.attrs
+        short_name = str(attrs.get("GRIB_shortName", "")).lower()
+        cf_name = str(attrs.get("GRIB_cfName", "")).lower()
+        long_name = str(attrs.get("GRIB_name", "")).lower()
+        try:
+            param_id = int(attrs.get("GRIB_paramId"))
+        except (TypeError, ValueError):
+            param_id = None
+        name_match = name.lower() in short_names or short_name in short_names
+        metadata_match = any(
+            token in (cf_name + " " + long_name)
+            for token in short_names
+            if len(token) > 2
+        )
+        id_match = param_id in expected_ids if expected_ids else False
+        if (name_match or metadata_match or id_match) and pressure_dim in variable.dims:
             return variable
     return None
 
@@ -960,11 +973,15 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
     if "pa" in pressure_units and "hpa" not in pressure_units:
         pressure = pressure / 100.0
 
-    temperature_var = _profile_variable(picked, {"t", "tmp"}, pressure_name)
-    dewpoint_var = _profile_variable(picked, {"d", "dpt", "td"}, pressure_name)
-    u_var = _profile_variable(picked, {"u", "ugrd"}, pressure_name)
-    v_var = _profile_variable(picked, {"v", "vgrd"}, pressure_name)
-    height_var = _profile_variable(picked, {"gh", "hgt"}, pressure_name)
+    temperature_var = _profile_variable(
+        picked, {"t", "tmp", "temperature", "air_temperature"}, pressure_name, {130}
+    )
+    dewpoint_var = _profile_variable(
+        picked, {"d", "dpt", "td", "dewpoint", "dew_point_temperature"}, pressure_name, {168}
+    )
+    u_var = _profile_variable(picked, {"u", "ugrd", "eastward_wind"}, pressure_name, {131})
+    v_var = _profile_variable(picked, {"v", "vgrd", "northward_wind"}, pressure_name, {132})
+    height_var = _profile_variable(picked, {"gh", "hgt", "z", "geopotential"}, pressure_name, {156})
 
     def picked_values(variable):
         if variable is None:
@@ -978,7 +995,20 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
     height = picked_values(height_var)
 
     if temperature is None or dewpoint is None:
-        raise RuntimeError("Temperature and dewpoint pressure-level profiles are required.")
+        available = {
+            name: {
+                "short_name": variable.attrs.get("GRIB_shortName"),
+                "param_id": variable.attrs.get("GRIB_paramId"),
+                "cf_name": variable.attrs.get("GRIB_cfName"),
+                "name": variable.attrs.get("GRIB_name"),
+                "dims": list(variable.dims),
+            }
+            for name, variable in picked.data_vars.items()
+        }
+        raise RuntimeError(
+            "Temperature and dewpoint pressure-level profiles are required. "
+            f"Decoded variables: {available}"
+        )
     if not (len(pressure) == len(temperature) == len(dewpoint)):
         raise RuntimeError("Pressure, temperature, and dewpoint profile lengths do not match.")
     if u_wind is not None and len(u_wind) != len(pressure):
