@@ -72,8 +72,8 @@ def main():
         "maximum": refs_probability["max"],
     })
 
-    if len(results) != 4:
-        raise SystemExit("Did not successfully decode a live field from all four models.")
+    if len(results) != 6:
+        raise SystemExit("Did not successfully decode a live field from all six models.")
 
     target_valid_time = max(
         cycle + timedelta(hours=1 if model == "refs" else 0)
