@@ -23,7 +23,7 @@ def test_all_six_models_are_configured():
     assert MODEL_CONFIG["refs"]["products"]["sfc"] == "mean"
     assert MODEL_CONFIG["refs"]["products"]["prob"] == "prob"
     assert MODEL_CONFIG["refs"]["cycle_interval"] == 6
-    assert MODEL_CONFIG["gfs"]["products"]["sfc"] == "0p25"
+    assert MODEL_CONFIG["gfs"]["products"]["sfc"] == "pgrb2.0p25"
     assert MODEL_CONFIG["gfs"]["max_forecast_hour"] == 384
     assert MODEL_CONFIG["ifs"]["products"]["sfc"] == "oper"
     assert MODEL_CONFIG["ifs"]["cycle_interval"] == 12
