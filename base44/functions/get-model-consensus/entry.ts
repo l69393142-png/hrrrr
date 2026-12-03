@@ -13,8 +13,12 @@ Deno.serve(async (req: Request) => {
   try { body = await req.json(); }
   catch { return Response.json({ error: "Request body must be valid JSON." }, { status: 400 }); }
 
+  const endpoint = typeof body === "object" && body !== null && "valid_time" in body
+    ? "/forecast-consensus"
+    : "/point-consensus";
+
   try {
-    const upstream = await fetch(bridge.replace(/\/$/, "") + "/point-consensus", {
+    const upstream = await fetch(bridge.replace(/\/$/, "") + endpoint, {
       method: "POST",
       headers: {
         "X-API-Key": token,
