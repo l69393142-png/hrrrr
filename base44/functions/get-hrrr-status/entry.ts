@@ -1,14 +1,15 @@
-// Base44 function: base44/functions/get-hrrr-status/entry.ts
-// Required Base44 backend secrets:
-//   HRRR_BRIDGE_URL=https://hrrrr.onrender.com
-//   SKYCOMMAND_API_TOKEN=<same private value as Render>
-// Keep the Render token server-side.
+import { createClientFromRequest } from "npm:@base44/sdk";
+import { secrets } from "base44:runtime";
 
-Deno.serve(async () => {
-  const bridge = Deno.env.get("HRRR_BRIDGE_URL");
-  const token = Deno.env.get("SKYCOMMAND_API_TOKEN");
+export default async function (req: Request): Promise<Response> {
+  const base44 = createClientFromRequest(req);
+  const user = await base44.auth.me();
+  if (!user) return Response.json({ error: "Sign in required." }, { status: 401 });
+
+  const bridge = secrets.get("HRRR_BRIDGE_URL");
+  const token = secrets.get("SKYCOMMAND_API_TOKEN");
   if (!bridge || !token) {
-    return Response.json({ error: "Missing HRRR backend secrets." }, { status: 500 });
+    return Response.json({ error: "Missing server secrets HRRR_BRIDGE_URL or SKYCOMMAND_API_TOKEN." }, { status: 500 });
   }
 
   try {
@@ -24,6 +25,6 @@ Deno.serve(async () => {
       }
     });
   } catch {
-    return Response.json({ error: "HRRR service could not be reached." }, { status: 502 });
+    return Response.json({ error: "Could not reach the SkyCommand model engine." }, { status: 502 });
   }
-});
+}
