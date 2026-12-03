@@ -12,7 +12,9 @@ export default async function (req: Request): Promise<Response> {
   const base44 = createClientFromRequest(req);
   const user = await base44.auth.me();
   if (!user) return Response.json({ error: "Sign in required." }, { status: 401 });
-  if (req.method !== "GET") return Response.json({ error: "Method not allowed." }, { status: 405 });
+  if (req.method !== "GET" && req.method !== "POST") {
+    return Response.json({ error: "Method not allowed." }, { status: 405 });
+  }
 
   const bridge = secrets.get("HRRR_BRIDGE_URL");
   const token = secrets.get("SKYCOMMAND_API_TOKEN");
@@ -20,24 +22,34 @@ export default async function (req: Request): Promise<Response> {
     return Response.json({ error: "Missing server secrets HRRR_BRIDGE_URL or SKYCOMMAND_API_TOKEN." }, { status: 500 });
   }
 
+  let params: Record<string, unknown> = {};
+  if (req.method === "POST") {
+    try { params = await req.json(); }
+    catch { return Response.json({ error: "Request body must be valid JSON." }, { status: 400 }); }
+  }
   const incoming = new URL(req.url);
-  const model = (incoming.searchParams.get("model") || "hrrr").toLowerCase();
-  const field = incoming.searchParams.get("field") || "";
-  const cycle = incoming.searchParams.get("cycle") || "";
-  const hour = incoming.searchParams.get("hour") || "0";
-  const stride = incoming.searchParams.get("stride") || "5";
+  const read = (key: string, fallback: string) => {
+    const value = params[key] ?? incoming.searchParams.get(key) ?? fallback;
+    return String(value);
+  };
+
+  const model = read("model", "hrrr").toLowerCase();
+  const field = read("field", "");
+  const cycle = read("cycle", "");
+  const hour = read("hour", "0");
+  const stride = read("stride", "5");
 
   if (!MODELS.has(model)) return Response.json({ error: "Model must be hrrr, rap, or rrfs." }, { status: 400 });
   if (!FIELDS.has(field)) return Response.json({ error: "Unsupported model field.", supportedFields: [...FIELDS] }, { status: 400 });
   if (!cycle || Number.isNaN(Date.parse(cycle))) return Response.json({ error: "A valid ISO cycle timestamp is required." }, { status: 400 });
-  if (!/^\d+$/.test(hour) || !/^\d+$/.test(stride) || Number(stride) < 1 || Number(stride) > 30) {
+  if (!/^\\d+$/.test(hour) || !/^\\d+$/.test(stride) || Number(stride) < 1 || Number(stride) > 30) {
     return Response.json({ error: "Invalid forecast hour or stride." }, { status: 400 });
   }
 
   const maxHour = model === "rap" ? 21 : model === "hrrr" ? 48 : 84;
   if (Number(hour) > maxHour) return Response.json({ error: `${model.toUpperCase()} forecast hour must be 0-${maxHour}.` }, { status: 400 });
 
-  const target = new URL(`${bridge.replace(/\/$/, "")}/field`);
+  const target = new URL(`${bridge.replace(/\\/$/, "")}/field`);
   target.searchParams.set("model", model);
   target.searchParams.set("field", field);
   target.searchParams.set("cycle", cycle);
