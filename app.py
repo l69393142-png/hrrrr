@@ -7,6 +7,7 @@ from typing import Literal
 
 import numpy as np
 import pandas as pd
+import xarray as xr
 from fastapi import FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from herbie import Herbie
@@ -279,6 +280,54 @@ def inventory_text(h) -> tuple[str, ...]:
     return tuple(inv.astype(str).agg(" ".join, axis=1).tolist())
 
 
+FIELD_SHORT_NAMES = {
+    "t2m": {"2t", "t2m"},
+    "td2m": {"2d", "d2m"},
+    "mslp": {"msl", "prmsl"},
+    "t850": {"t", "tmp"},
+    "td850": {"d", "dpt"},
+    "rh700": {"r", "rh"},
+    "hgt500": {"gh", "hgt"},
+}
+
+
+def decode_field_dataset(h, pattern: str, field: str):
+    decoded = h.xarray(pattern)
+    if not isinstance(decoded, (list, tuple)):
+        return decoded
+
+    datasets = [
+        item for item in decoded
+        if item is not None and hasattr(item, "data_vars") and item.data_vars
+    ]
+    if not datasets:
+        return None
+
+    if field in WIND_FIELDS:
+        return xr.merge(
+            datasets,
+            compat="override",
+            join="outer",
+            combine_attrs="drop_conflicts",
+        )
+
+    expected = FIELD_SHORT_NAMES.get(field, set())
+    for dataset in datasets:
+        for name, variable in dataset.data_vars.items():
+            short_name = str(variable.attrs.get("GRIB_shortName", "")).lower()
+            if name.lower() in expected or short_name in expected:
+                return dataset
+
+    if len(datasets) == 1:
+        return datasets[0]
+    return xr.merge(
+        datasets,
+        compat="override",
+        join="outer",
+        combine_attrs="drop_conflicts",
+    )
+
+
 @lru_cache(maxsize=96)
 def cached_inventory(model: str, cycle_iso: str, hour: int, group: str):
     cycle = parse_cycle(cycle_iso)
@@ -390,7 +439,7 @@ def extract_grid(model: str, field: str, cycle: datetime, hour: int, stride: int
             "reason": "Field is not present in this model cycle/product inventory.",
         }
 
-    ds = h.xarray(pattern)
+    ds = decode_field_dataset(h, pattern, field)
     if ds is None or not ds.data_vars:
         raise RuntimeError("The GRIB selector matched but no data variables decoded.")
 
