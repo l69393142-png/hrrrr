@@ -719,6 +719,76 @@ def health(x_api_key: str | None = Header(default=None, alias="X-API-Key")):
     return build_model_status()
 
 
+def extract_grid_for_valid_time(model: str, field: str, valid_time: str, stride: int):
+    if model not in MODEL_CONFIG:
+        raise HTTPException(400, f"Unsupported model. Choose from {list(MODEL_CONFIG)}.")
+    if field not in FIELD_SPECS:
+        raise HTTPException(400, f"Unsupported field. Supported fields: {list(FIELD_SPECS)}.")
+
+    target = parse_cycle(valid_time)
+    if target.minute or target.second or target.microsecond:
+        raise HTTPException(400, "valid_time must be an exact UTC hour.")
+
+    latest_cycle, _inventories, error = discover_latest_cycle(model)
+    if latest_cycle is None:
+        return {
+            "available": False, "model": model, "field": field,
+            "requested_valid_time": target.isoformat().replace("+00:00", "Z"),
+            "reason": error or "No recent model cycle is available.",
+        }
+
+    interval = MODEL_CONFIG[model]["cycle_interval"]
+    lookback = MODEL_CONFIG[model]["search_hours"]
+    last_reason = None
+    for offset in range(0, lookback + interval, interval):
+        cycle = latest_cycle - timedelta(hours=offset)
+        if model == "ifs" and cycle.hour not in {0, 12}:
+            continue
+        if model == "gfs" and cycle.hour not in {0, 6, 12, 18}:
+            continue
+        if target < cycle:
+            continue
+        hour = int((target - cycle).total_seconds() // 3600)
+        if not forecast_hour_is_supported(model, hour):
+            continue
+        try:
+            grid = extract_grid(model, field, cycle, hour, stride)
+            if not grid.get("available"):
+                last_reason = grid.get("reason")
+                continue
+            actual_valid = parse_cycle(grid.get("valid_time", ""))
+            if actual_valid != target:
+                last_reason = "Model file valid time did not match the requested UTC time."
+                continue
+            grid["requested_valid_time"] = target.isoformat().replace("+00:00", "Z")
+            grid["cycle_fallback_hours"] = offset
+            grid["cycle_selection"] = "latest available model cycle for exact valid time"
+            return grid
+        except Exception as exc:
+            last_reason = str(exc)[:220]
+
+    return {
+        "available": False,
+        "model": model,
+        "field": field,
+        "requested_valid_time": target.isoformat().replace("+00:00", "Z"),
+        "reason": last_reason or "No published model cycle contains this field at the requested valid time.",
+    }
+
+
+@app.get("/field-valid-time")
+def get_field_for_valid_time(
+    model: str = Query("gfs"),
+    field: str = Query(...),
+    valid_time: str = Query(...),
+    stride: int = Query(5, ge=1, le=30),
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+):
+    authorize(x_api_key)
+    model = model.lower()
+    return extract_grid_for_valid_time(model, field, valid_time, stride)
+
+
 @app.get("/field")
 def get_field(
     model: str = Query("hrrr"),
