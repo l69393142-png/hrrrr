@@ -791,8 +791,10 @@ class ForecastConsensusRequest(BaseModel):
 def forecast_hour_is_supported(model: str, hour: int) -> bool:
     if hour < 0 or hour > MODEL_CONFIG[model]["max_forecast_hour"]:
         return False
-    if model in {"rrfs", "refs"}:
-        return hour % 3 == 0 or (model == "refs" and hour == 1)
+    if model == "refs":
+        return hour == 1 or (hour >= 3 and hour % 3 == 0)
+    if model == "rrfs":
+        return hour % 3 == 0
     if model == "gfs" and hour > 120:
         return hour % 3 == 0 if hour <= 240 else hour % 6 == 0
     if model == "ifs":
@@ -810,6 +812,8 @@ def forecast_consensus(
         raise HTTPException(400, f"Unsupported field. Choose from {list(FIELD_SPECS)}.")
 
     target_time = parse_cycle(request.valid_time)
+    if target_time.minute or target_time.second or target_time.microsecond:
+        raise HTTPException(400, "valid_time must be an exact UTC hour.")
     samples = []
     for model in request.models:
         cycle, _inventories, error = discover_latest_cycle(model)
