@@ -128,6 +128,7 @@ FIELD_SPECS = {
         "group": "sfc", "pattern": r":DPT:2 m",
         "model_patterns": {"ifs": r":2d:sfc:"}
     },
+    "surface_pressure": {"group": "sfc", "pattern": r":PRES:surface:", "model_patterns": {"ifs": r":sp:sfc:"}},
     "mslp": {
         "group": "sfc", "pattern": r":PRMSL:mean sea level:",
         "model_patterns": {"ifs": r":msl:sfc:"}
@@ -288,6 +289,7 @@ def inventory_text(h) -> tuple[str, ...]:
 FIELD_SHORT_NAMES = {
     "t2m": {"2t", "t2m"},
     "td2m": {"2d", "d2m"},
+    "surface_pressure": {"pres", "sp"},
     "mslp": {"msl", "prmsl"},
     "t850": {"t", "tmp"},
     "td850": {"d", "dpt"},
@@ -904,6 +906,24 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
     if hour < 0 or hour > max_hour:
         raise HTTPException(400, f"{model.upper()} forecast hour must be 0-{max_hour} for this cycle.")
 
+    surface_pressure_hpa = None
+    surface_pressure_error = None
+    try:
+        surface_pressure_sample = extract_point(model, "surface_pressure", cycle, hour, latitude, longitude)
+        if surface_pressure_sample.get("available"):
+            raw_pressure = float(surface_pressure_sample["value"])
+            pressure_units = str(surface_pressure_sample.get("units", "Pa")).lower()
+            if pressure_units in {"pa", "pascal", "pascals"}:
+                raw_pressure /= 100.0
+            if 500.0 <= raw_pressure <= 1100.0:
+                surface_pressure_hpa = raw_pressure
+            else:
+                surface_pressure_error = f"Surface pressure value outside expected range: {raw_pressure} hPa"
+        else:
+            surface_pressure_error = surface_pressure_sample.get("reason", "Surface pressure unavailable.")
+    except Exception as exc:
+        surface_pressure_error = str(exc)[:180]
+
     h = make_model(model, cycle, hour, "prs")
     selector = r":(t|d|u|v|gh|r):" if model == "ifs" else r":(TMP|DPT|UGRD|VGRD|HGT|RH):"
     decoded = h.xarray(selector)
@@ -1052,9 +1072,9 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
     if not (len(pressure) == len(temperature) == len(dewpoint)):
         raise RuntimeError("Pressure, temperature, and dewpoint profile lengths do not match.")
     order = np.argsort(pressure)[::-1]
-    pressure = pressure[order]
-    temperature = temperature[order]
-    dewpoint = dewpoint[order]
+    pressure = np.asarray(pressure[order], dtype=float).reshape(-1)
+    temperature = np.asarray(temperature[order], dtype=float).reshape(-1)
+    dewpoint = np.asarray(dewpoint[order], dtype=float).reshape(-1)
     if u_wind is not None:
         u_wind = u_wind[order]
     if v_wind is not None:
@@ -1089,8 +1109,21 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
     if height is not None:
         height = height[valid]
 
+    if surface_pressure_hpa is not None:
+        above_ground = pressure <= (surface_pressure_hpa + 1.0)
+        if int(np.count_nonzero(above_ground)) >= 5:
+            pressure = pressure[above_ground]
+            temperature = temperature[above_ground]
+            dewpoint = dewpoint[above_ground]
+            if u_wind is not None:
+                u_wind = u_wind[above_ground]
+            if v_wind is not None:
+                v_wind = v_wind[above_ground]
+            if height is not None:
+                height = height[above_ground]
+
     if len(pressure) < 5:
-        raise RuntimeError("Fewer than five valid pressure levels are available.")
+        raise RuntimeError("Fewer than five valid above-ground pressure levels are available.")
 
     height_source = "model geopotential height"
     if height is not None and len(height) == len(pressure):
@@ -1111,6 +1144,8 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
 
     diagnostics = {}
     errors = {}
+    if surface_pressure_error:
+        errors["surface_pressure"] = surface_pressure_error
 
     def height_at_pressure(pressure_quantity):
         try:
@@ -1125,19 +1160,25 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
     def store_quantity(name, quantity, unit):
         diagnostics[name] = _quantity_value(quantity, unit)
 
+    sbcape = mlcape = mucape = None
     try:
         sbcape, sbcin = mpcalc.surface_based_cape_cin(p_q, t_q, td_q)
         store_quantity("lowest_level_cape_jkg", sbcape, "J/kg")
         store_quantity("lowest_level_cin_jkg", sbcin, "J/kg")
+    except Exception as exc:
+        errors["sbcape"] = str(exc)[:180]
+    try:
         mlcape, mlcin = mpcalc.mixed_layer_cape_cin(p_q, t_q, td_q, depth=100 * units.hPa)
         store_quantity("mlcape_jkg", mlcape, "J/kg")
         store_quantity("mlcin_jkg", mlcin, "J/kg")
+    except Exception as exc:
+        errors["mlcape"] = str(exc)[:180]
+    try:
         mucape, mucin = mpcalc.most_unstable_cape_cin(p_q, t_q, td_q, depth=300 * units.hPa)
         store_quantity("mucape_jkg", mucape, "J/kg")
         store_quantity("mucin_jkg", mucin, "J/kg")
     except Exception as exc:
-        errors["cape"] = str(exc)[:180]
-        sbcape = mlcape = mucape = None
+        errors["mucape"] = str(exc)[:180]
 
     try:
         dcape_result = mpcalc.downdraft_cape(p_q, t_q, td_q)
