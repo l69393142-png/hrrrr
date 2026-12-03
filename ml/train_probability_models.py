@@ -146,8 +146,14 @@ def main():
     frame = frame[frame["case_id"].str.strip().ne("")]
     frame = frame[frame["label_quality"].isin(["quality_controlled", "reviewed"])].copy()
     for target_column in TARGETS.values():
-        frame[target_column] = pd.to_numeric(frame[target_column], errors="coerce")
-        frame.loc[~frame[target_column].isin([0, 1]), target_column] = np.nan
+        raw = frame[target_column]
+        numeric = pd.to_numeric(raw, errors="coerce")
+        text_labels = raw.astype("string").str.strip().str.lower()
+        numeric = numeric.where(
+            numeric.isin([0, 1]),
+            text_labels.map({"true": 1.0, "false": 0.0}),
+        )
+        frame[target_column] = numeric.where(numeric.isin([0, 1]), np.nan)
     if frame.empty:
         raise SystemExit("No quality-controlled/reviewed labeled cases are available. Preliminary reports are not training truth.")
 
