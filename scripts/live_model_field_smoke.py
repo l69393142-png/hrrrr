@@ -8,10 +8,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app import (
     MODEL_CONFIG,
     ConsensusRequest,
+    ForecastConsensusRequest,
     ModelRun,
     discover_latest_cycle,
     extract_grid,
     extract_point,
+    forecast_consensus,
     forecast_hour_is_supported,
     point_consensus,
 )
@@ -110,6 +112,24 @@ def main():
     if not consensus["consensus"]["available"]:
         raise SystemExit("Same-valid-time multi-model point consensus failed: " + str(consensus["consensus"]))
     print({"multi_model_consensus": consensus["consensus"], "valid_time": target_valid_time.isoformat()})
+
+    automatic = forecast_consensus(
+        ForecastConsensusRequest(
+            field="t2m",
+            latitude=40.0,
+            longitude=-100.0,
+            valid_time=target_valid_time.isoformat().replace("+00:00", "Z"),
+        ),
+        x_api_key="ci-smoke-token",
+    )
+    if not automatic["blend_available"] or automatic["blend"]["model_count"] < 2:
+        raise SystemExit(
+            "Automatic valid-time consensus failed: " + str(automatic.get("blend"))
+        )
+    print({
+        "automatic_consensus": automatic["blend"],
+        "requested_valid_time": automatic["requested_valid_time"],
+    })
 
 
 if __name__ == "__main__":
