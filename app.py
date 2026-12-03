@@ -801,9 +801,6 @@ def forecast_hour_is_supported(model: str, hour: int) -> bool:
 
 
 @app.post("/forecast-consensus")
-
-
-@app.post("/forecast-consensus")
 def forecast_consensus(
     request: ForecastConsensusRequest,
     x_api_key: str | None = Header(default=None, alias="X-API-Key"),
