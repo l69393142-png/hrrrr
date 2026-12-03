@@ -277,8 +277,8 @@ def make_model(model: str, cycle: datetime, hour: int, group: str):
     # Since 2026-10-20, Herbie's default IFS product is the 0.1° surface
     # file. Pressure-level soundings and wind fields must explicitly request
     # the separate levtype="pl" product.
-    if model == "ifs" and group == "prs":
-        kwargs["levtype"] = "pl"
+    if model == "ifs":
+        kwargs["levtype"] = "pl" if group == "prs" else "sfc"
     return Herbie(**kwargs)
 
 
