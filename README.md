@@ -34,12 +34,12 @@ Render and Base44 with the new value.
 
 ## Base44 setup
 
-Create these two backend functions in the Base44 app:
+These files use the current Base44 CLI folder layout:
 
-1. Copy `base44/functions/getHrrrStatus.js` into
-   `functions/getHrrrStatus.js`.
-2. Copy `base44/functions/getHrrrField.js` into
-   `functions/getHrrrField.js`.
+- `base44/functions/get-hrrr-status/entry.ts`
+- `base44/functions/get-hrrr-field/entry.ts`
+
+Link the repository to the Base44 app, then deploy the functions with the Base44 CLI (`npx base44 functions deploy get-hrrr-status get-hrrr-field`). The app's Base44 project must be linked in the CLI before deployment.
 
 Add these secrets in Base44's backend secrets/settings area:
 
