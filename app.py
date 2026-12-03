@@ -739,7 +739,8 @@ def point_consensus(
     values = [item["value"] for item in usable]
     valid_times = {item.get("valid_time") for item in usable}
     same_valid_time = len(valid_times) == 1 and None not in valid_times
-    if values and same_valid_time:
+    has_consensus = len(values) >= 2 and same_valid_time
+    if has_consensus:
         center = float(np.median(values))
         spread = float(max(values) - min(values))
         mean = float(np.mean(values))
@@ -754,8 +755,11 @@ def point_consensus(
         },
         "models": samples,
         "consensus": {
-            "available": bool(values) and same_valid_time,
+            "available": has_consensus,
             "same_valid_time": same_valid_time,
+            "reason": None if has_consensus else (
+                "At least two available model samples at the same valid time are required."
+            ),
             "median": center,
             "mean": mean,
             "spread": spread,
