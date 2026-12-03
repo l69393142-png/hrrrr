@@ -382,6 +382,16 @@ def extract_grid(model: str, field: str, cycle: datetime, hour: int, stride: int
     if values.shape != lat.shape or values.shape != lon.shape:
         raise RuntimeError("Field and coordinate grid dimensions do not match.")
 
+    is_parameter_probability = field.startswith("refs_prob_")
+    if is_parameter_probability:
+        probability_min = float(np.nanmin(values))
+        probability_max = float(np.nanmax(values))
+        if probability_min < 0 or probability_max > 100:
+            raise RuntimeError(
+                "REFS probability grid is outside the expected 0-100 percent range."
+            )
+        units = "%"
+
     lon = ((lon + 180.0) % 360.0) - 180.0
     values = values[::stride, ::stride]
     lat = lat[::stride, ::stride]
@@ -414,6 +424,10 @@ def extract_grid(model: str, field: str, cycle: datetime, hour: int, stride: int
         "valid_time": valid_time.isoformat().replace("+00:00", "Z"),
         "units": units,
         "resolution_km": MODEL_CONFIG[model]["resolution_km"],
+        "product_type": (
+            "REFS neighborhood probability of an environmental parameter threshold"
+            if is_parameter_probability else "deterministic or ensemble-mean model field"
+        ),
         "bbox": [
             float(np.nanmin(lon)),
             float(np.nanmin(lat)),
@@ -427,7 +441,11 @@ def extract_grid(model: str, field: str, cycle: datetime, hour: int, stride: int
         "longitudes": safe_lon,
         "min": float(np.nanmin(values)),
         "max": float(np.nanmax(values)),
-        "note": "Real decoded model grid. Missing cells are null; grid is downsampled.",
+        "note": (
+            "REFS parameter-exceedance probability in percent; this is not a tornado or severe-hazard probability."
+            if is_parameter_probability
+            else "Real decoded model grid. Missing cells are null; grid is downsampled."
+        ),
     }
 
 
