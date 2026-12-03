@@ -926,6 +926,14 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
         raise RuntimeError("Temperature and dewpoint pressure-level profiles are required.")
     if not (len(pressure) == len(temperature) == len(dewpoint)):
         raise RuntimeError("Pressure, temperature, and dewpoint profile lengths do not match.")
+    if u_wind is not None and len(u_wind) != len(pressure):
+        u_wind = None
+    if v_wind is not None and len(v_wind) != len(pressure):
+        v_wind = None
+    if height is not None and (
+        len(height) != len(pressure) or not np.isfinite(height).all()
+    ):
+        height = None
 
     temp_units = str(temperature_var.attrs.get("units", "K")).lower()
     dew_units = str(dewpoint_var.attrs.get("units", "K")).lower()
