@@ -1,43 +1,44 @@
-// Base44 function: base44/functions/get-hrrr-field/entry.ts
-// Query: field, cycle, hour (optional), stride (optional)
-// The Render API token is never returned to the browser.
+import { createClientFromRequest } from "npm:@base44/sdk";
+import { secrets } from "base44:runtime";
 
+const MODELS = new Set(["hrrr", "rap", "rrfs"]);
 const FIELDS = new Set([
-  "sbcape", "sbcin", "wind_sfc", "wind_850", "wind_500", "refc", "precip"
+  "sbcape", "sbcin", "mlcape", "mucape", "mucin", "refc", "precip",
+  "wind_sfc", "wind_850", "wind_700", "wind_500", "t2m", "td2m",
+  "mslp", "t850", "td850", "rh700", "hgt500"
 ]);
 
-Deno.serve(async (req) => {
-  if (req.method !== "GET") {
-    return Response.json({ error: "Method not allowed." }, { status: 405 });
-  }
-  const bridge = Deno.env.get("HRRR_BRIDGE_URL");
-  const token = Deno.env.get("SKYCOMMAND_API_TOKEN");
+export default async function (req: Request): Promise<Response> {
+  const base44 = createClientFromRequest(req);
+  const user = await base44.auth.me();
+  if (!user) return Response.json({ error: "Sign in required." }, { status: 401 });
+  if (req.method !== "GET") return Response.json({ error: "Method not allowed." }, { status: 405 });
+
+  const bridge = secrets.get("HRRR_BRIDGE_URL");
+  const token = secrets.get("SKYCOMMAND_API_TOKEN");
   if (!bridge || !token) {
-    return Response.json({ error: "Missing HRRR backend secrets." }, { status: 500 });
+    return Response.json({ error: "Missing server secrets HRRR_BRIDGE_URL or SKYCOMMAND_API_TOKEN." }, { status: 500 });
   }
 
   const incoming = new URL(req.url);
+  const model = (incoming.searchParams.get("model") || "hrrr").toLowerCase();
   const field = incoming.searchParams.get("field") || "";
   const cycle = incoming.searchParams.get("cycle") || "";
   const hour = incoming.searchParams.get("hour") || "0";
   const stride = incoming.searchParams.get("stride") || "5";
 
-  if (!FIELDS.has(field)) {
-    return Response.json({
-      available: false, field, supportedFields: [...FIELDS],
-      reason: "Field is not implemented in the current HRRR bridge."
-    }, { status: 400 });
-  }
-  if (!cycle || Number.isNaN(Date.parse(cycle))) {
-    return Response.json({ error: "A valid ISO cycle timestamp is required." }, { status: 400 });
-  }
-  if (!/^\\d+$/.test(hour) || Number(hour) > 48 ||
-      !/^\\d+$/.test(stride) || Number(stride) < 1 || Number(stride) > 20) {
-    return Response.json({ error: "Invalid forecast hour or grid stride." }, { status: 400 });
+  if (!MODELS.has(model)) return Response.json({ error: "Model must be hrrr, rap, or rrfs." }, { status: 400 });
+  if (!FIELDS.has(field)) return Response.json({ error: "Unsupported model field.", supportedFields: [...FIELDS] }, { status: 400 });
+  if (!cycle || Number.isNaN(Date.parse(cycle))) return Response.json({ error: "A valid ISO cycle timestamp is required." }, { status: 400 });
+  if (!/^\d+$/.test(hour) || !/^\d+$/.test(stride) || Number(stride) < 1 || Number(stride) > 30) {
+    return Response.json({ error: "Invalid forecast hour or stride." }, { status: 400 });
   }
 
+  const maxHour = model === "rap" ? 21 : model === "hrrr" ? 48 : 84;
+  if (Number(hour) > maxHour) return Response.json({ error: `${model.toUpperCase()} forecast hour must be 0-${maxHour}.` }, { status: 400 });
+
   const target = new URL(`${bridge.replace(/\/$/, "")}/field`);
-  target.searchParams.set("model", "hrrr");
+  target.searchParams.set("model", model);
   target.searchParams.set("field", field);
   target.searchParams.set("cycle", cycle);
   target.searchParams.set("hour", hour);
@@ -56,6 +57,6 @@ Deno.serve(async (req) => {
       }
     });
   } catch {
-    return Response.json({ error: "HRRR field request failed upstream." }, { status: 502 });
+    return Response.json({ error: "Model field request failed upstream." }, { status: 502 });
   }
-});
+}
