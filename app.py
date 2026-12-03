@@ -1003,6 +1003,16 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
     diagnostics = {}
     errors = {}
 
+    def height_at_pressure(pressure_quantity):
+        try:
+            value = float(pressure_quantity.to("hPa").magnitude)
+            if not np.isfinite(value) or value <= 0:
+                return None
+            result = float(np.interp(np.log(value), np.log(pressure[::-1]), height[::-1]))
+            return result if np.isfinite(result) else None
+        except Exception:
+            return None
+
     def store_quantity(name, quantity, unit):
         diagnostics[name] = _quantity_value(quantity, unit)
 
@@ -1053,11 +1063,7 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
         lcl_pressure, lcl_temperature = mpcalc.lcl(p_q[0], t_q[0], td_q[0])
         store_quantity("lcl_pressure_hpa", lcl_pressure, "hPa")
         store_quantity("lcl_temperature_c", lcl_temperature, "degC")
-        lcl_h = float(np.interp(
-            np.log(float(lcl_pressure.to("hPa").magnitude)),
-            np.log(pressure[::-1]),
-            height[::-1],
-        ))
+        lcl_h = height_at_pressure(lcl_pressure)
         diagnostics["lcl_height_agl_m"] = lcl_h
     except Exception as exc:
         errors["lcl"] = str(exc)[:180]
@@ -1067,11 +1073,7 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
         lfc_pressure, lfc_temperature = mpcalc.lfc(p_q, t_q, td_q)
         store_quantity("lfc_pressure_hpa", lfc_pressure, "hPa")
         store_quantity("lfc_temperature_c", lfc_temperature, "degC")
-        diagnostics["lfc_height_agl_m"] = float(np.interp(
-            np.log(float(lfc_pressure.to("hPa").magnitude)),
-            np.log(pressure[::-1]),
-            height[::-1],
-        ))
+        diagnostics["lfc_height_agl_m"] = height_at_pressure(lfc_pressure)
     except Exception as exc:
         errors["lfc"] = str(exc)[:180]
 
@@ -1079,11 +1081,7 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
         el_pressure, el_temperature = mpcalc.el(p_q, t_q, td_q)
         store_quantity("el_pressure_hpa", el_pressure, "hPa")
         store_quantity("el_temperature_c", el_temperature, "degC")
-        diagnostics["el_height_agl_m"] = float(np.interp(
-            np.log(float(el_pressure.to("hPa").magnitude)),
-            np.log(pressure[::-1]),
-            height[::-1],
-        ))
+        diagnostics["el_height_agl_m"] = height_at_pressure(el_pressure)
     except Exception as exc:
         errors["el"] = str(exc)[:180]
 
@@ -1188,7 +1186,7 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
                 numeric = float(value["value"])
                 if str(value.get("units", "")).lower() in {"k", "kelvin"}:
                     numeric -= 273.15
-                surface[key] = numeric
+                surface[key] = numeric if np.isfinite(numeric) else None
         except Exception as exc:
             surface[key] = None
             errors[field] = str(exc)[:180]
