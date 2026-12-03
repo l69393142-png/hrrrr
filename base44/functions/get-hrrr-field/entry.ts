@@ -1,4 +1,4 @@
-const MODELS = new Set(["hrrr", "rap", "rrfs", "refs"]);
+const MODELS = new Set(["hrrr", "rap", "rrfs", "refs", "gfs", "ifs"]);
 const FIELDS = new Set([
   "sbcape", "sbcin", "mlcape", "mucape", "mucin", "refc", "precip",
   "wind_sfc", "wind_925", "wind_850", "wind_700", "wind_500", "wind_300", "wind_250",
@@ -41,18 +41,18 @@ Deno.serve(async (req: Request) => {
   const hour = read("hour", "0");
   const stride = read("stride", "5");
 
-  if (!MODELS.has(model)) return Response.json({ error: "Model must be hrrr, rap, rrfs, or refs." }, { status: 400 });
+  if (!MODELS.has(model)) return Response.json({ error: "Model must be hrrr, rap, rrfs, refs, gfs, or ifs." }, { status: 400 });
   if (!FIELDS.has(field)) return Response.json({ error: "Unsupported model field.", supportedFields: [...FIELDS] }, { status: 400 });
   if (!cycle || Number.isNaN(Date.parse(cycle))) return Response.json({ error: "A valid ISO cycle timestamp is required." }, { status: 400 });
   if (!/^\d+$/.test(hour) || !/^\d+$/.test(stride) || Number(stride) < 1 || Number(stride) > 30) {
     return Response.json({ error: "Invalid forecast hour or stride." }, { status: 400 });
   }
 
-  let maxHour = model === "rap" ? 21 : model === "hrrr" ? 48 : model === "refs" ? 60 : 84;
+  let maxHour = model === "gfs" ? 384 : model === "ifs" ? 240 : model === "rap" ? 21 : model === "hrrr" ? 48 : model === "refs" ? 60 : 84;
   const cycleHour = new Date(cycle).getUTCHours();
-  if ((model === "hrrr" || model === "rrfs") && ![0, 6, 12, 18].includes(cycleHour)) {
-    maxHour = 18;
-  }
+  if ((model === "hrrr" || model === "rrfs") && ![0, 6, 12, 18].includes(cycleHour)) maxHour = 18;
+  if (model === "ifs" && ![0, 12].includes(cycleHour)) return Response.json({ error: "IFS operational runs are available at 00Z and 12Z." }, { status: 400 });
+  if (model === "gfs" && ![0, 6, 12, 18].includes(cycleHour)) return Response.json({ error: "GFS cycles are available at 00Z, 06Z, 12Z and 18Z." }, { status: 400 });
   if (Number(hour) > maxHour) {
     return Response.json({ error: model.toUpperCase() + " forecast hour must be 0-" + maxHour + "." }, { status: 400 });
   }
