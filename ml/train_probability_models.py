@@ -99,6 +99,32 @@ def reliability_table(y_true, probabilities, bins=10):
     return rows
 
 
+def chronological_case_split(frame, train_fraction=0.80):
+    """Split whole event/day cases in time order; never split neighboring cells from one case."""
+    case_times = frame.groupby("case_id")["valid_time"].min().sort_values()
+    split_at = int(len(case_times) * train_fraction)
+    if split_at < 1 or split_at >= len(case_times):
+        raise ValueError("Not enough distinct cases for a chronological holdout.")
+    train_cases = set(case_times.index[:split_at])
+    train = frame[frame["case_id"].isin(train_cases)].copy().reset_index(drop=True)
+    test = frame[~frame["case_id"].isin(train_cases)].copy().reset_index(drop=True)
+    return train, test
+
+
+def chronological_case_folds(frame, n_splits):
+    """Return TimeSeriesSplit indices over unique cases, expanded back to row indices."""
+    case_times = frame.groupby("case_id")["valid_time"].min().sort_values()
+    splitter = TimeSeriesSplit(n_splits=n_splits)
+    folds = []
+    for fit_case_idx, calibration_case_idx in splitter.split(case_times):
+        fit_cases = set(case_times.index[fit_case_idx])
+        calibration_cases = set(case_times.index[calibration_case_idx])
+        fit_rows = np.flatnonzero(frame["case_id"].isin(fit_cases).to_numpy())
+        calibration_rows = np.flatnonzero(frame["case_id"].isin(calibration_cases).to_numpy())
+        folds.append((fit_rows, calibration_rows))
+    return folds
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", required=True, help="Curated CSV of predictor rows and event labels.")
@@ -108,69 +134,85 @@ def main():
     args = parser.parse_args()
 
     frame = pd.read_csv(args.input)
-    required = {"valid_time", *FEATURES, *TARGETS.values()}
+    required = {"case_id", "label_quality", "valid_time", *FEATURES, *TARGETS.values()}
     missing = sorted(required - set(frame.columns))
     if missing:
         raise SystemExit("Missing required columns: " + ", ".join(missing))
 
     frame["valid_time"] = pd.to_datetime(frame["valid_time"], utc=True, errors="coerce")
-    frame = frame.dropna(subset=["valid_time"]).sort_values("valid_time").reset_index(drop=True)
-    if len(frame) < 100:
-        raise SystemExit("At least 100 time-ordered samples are required before training.")
-
-    split_at = int(len(frame) * 0.80)
-    train = frame.iloc[:split_at].copy()
-    test = frame.iloc[split_at:].copy()
-    if train.empty or test.empty:
-        raise SystemExit("Could not create chronological train/test partitions.")
+    frame["case_id"] = frame["case_id"].astype("string")
+    frame["label_quality"] = frame["label_quality"].astype("string").str.lower()
+    frame = frame.dropna(subset=["valid_time", "case_id"])
+    frame = frame[frame["case_id"].str.strip().ne("")]
+    frame = frame[frame["label_quality"].isin(["quality_controlled", "reviewed"])].copy()
+    for target_column in TARGETS.values():
+        frame[target_column] = pd.to_numeric(frame[target_column], errors="coerce")
+        frame.loc[~frame[target_column].isin([0, 1]), target_column] = np.nan
+    if frame.empty:
+        raise SystemExit("No quality-controlled/reviewed labeled cases are available. Preliminary reports are not training truth.")
 
     output = Path(args.output_dir)
     output.mkdir(parents=True, exist_ok=True)
     metrics = {
-        "dataset_rows": int(len(frame)),
-        "train_rows": int(len(train)),
-        "holdout_rows": int(len(test)),
-        "train_end_utc": train["valid_time"].max().isoformat(),
-        "holdout_start_utc": test["valid_time"].min().isoformat(),
+        "eligible_quality_controlled_rows": int(len(frame)),
+        "quality_controlled_cases": int(frame["case_id"].nunique()),
         "feature_columns": FEATURES,
         "models": {},
+        "split_method": "chronological case-group holdout and case-group calibration folds",
+        "label_policy": "Only quality_controlled/reviewed binary labels are used; unknown labels are excluded, never converted to non-events.",
         "warning": "Research baseline only. Do not publish operational probabilities until independent case verification and review.",
     }
 
-    X_train = train[FEATURES].replace([np.inf, -np.inf], np.nan)
-    X_test = test[FEATURES].replace([np.inf, -np.inf], np.nan)
-
-    splitter = TimeSeriesSplit(n_splits=args.splits)
-    for split_number, (fit_idx, calibration_idx) in enumerate(splitter.split(X_train), start=1):
-        for target_name, target_column in TARGETS.items():
-            y_fold = train[target_column].astype(int).iloc[fit_idx]
-            y_cal = train[target_column].astype(int).iloc[calibration_idx]
-            if y_fold.nunique() < 2 or y_cal.nunique() < 2:
-                raise SystemExit(
-                    f"{target_name}: time split {split_number} lacks both event and non-event examples. "
-                    "Collect more historical cases; do not use random shuffling to hide this issue."
-                )
-
     for target_name, target_column in TARGETS.items():
-        y_train = train[target_column].astype(int)
-        y_test = test[target_column].astype(int)
-        positives = int(y_train.sum())
-        negatives = int((1 - y_train).sum())
+        labeled = frame.dropna(subset=[target_column]).sort_values("valid_time").copy()
+        if labeled["case_id"].nunique() < 10 or len(labeled) < 100:
+            metrics["models"][target_name] = {
+                "status": "not_trained",
+                "labeled_rows": int(len(labeled)),
+                "case_count": int(labeled["case_id"].nunique()),
+                "reason": "Insufficient quality-controlled labeled cases.",
+            }
+            continue
+        train, test = chronological_case_split(labeled, 0.80)
+        train_case_labels = train.groupby("case_id")[target_column].max().astype(int)
+        positives = int((train_case_labels == 1).sum())
+        negatives = int((train_case_labels == 0).sum())
         if positives < args.min_positives or negatives < args.min_positives:
             metrics["models"][target_name] = {
                 "status": "not_trained",
                 "positive_training_cases": positives,
                 "negative_training_cases": negatives,
-                "reason": "Insufficient event examples for a defensible calibrated model.",
-            }
-            continue
-        if y_test.nunique() < 2:
-            metrics["models"][target_name] = {
-                "status": "not_evaluated",
-                "reason": "Chronological holdout contains only one class.",
+                "reason": "Insufficient distinct positive and negative cases for a defensible calibrated model.",
             }
             continue
 
+        folds = chronological_case_folds(train, args.splits)
+        bad_fold = None
+        for split_number, (fit_idx, calibration_idx) in enumerate(folds, start=1):
+            fit_labels = train.iloc[fit_idx].groupby("case_id")[target_column].max()
+            calibration_labels = train.iloc[calibration_idx].groupby("case_id")[target_column].max()
+            if fit_labels.nunique() < 2 or calibration_labels.nunique() < 2:
+                bad_fold = split_number
+                break
+        if bad_fold is not None:
+            metrics["models"][target_name] = {
+                "status": "not_trained",
+                "positive_training_cases": positives,
+                "negative_training_cases": negatives,
+                "reason": f"Chronological calibration fold {bad_fold} lacks both event classes.",
+            }
+            continue
+
+        y_train = train[target_column].astype(int)
+        y_test = test[target_column].astype(int)
+        if y_test.nunique() < 2:
+            metrics["models"][target_name] = {
+                "status": "not_evaluated",
+                "reason": "Chronological case-group holdout contains only one class.",
+            }
+            continue
+        X_train = train[FEATURES].replace([np.inf, -np.inf], np.nan)
+        X_test = test[FEATURES].replace([np.inf, -np.inf], np.nan)
         base = Pipeline([
             ("imputer", SimpleImputer(strategy="median", add_indicator=True)),
             ("scale", StandardScaler()),
@@ -183,7 +225,7 @@ def main():
         calibrated = CalibratedClassifierCV(
             estimator=base,
             method="sigmoid",
-            cv=TimeSeriesSplit(n_splits=args.splits),
+            cv=folds,
         )
         calibrated.fit(X_train, y_train)
         probabilities = calibrated.predict_proba(X_test)[:, 1]
@@ -192,6 +234,9 @@ def main():
             "status": "trained_research_baseline",
             "positive_training_cases": positives,
             "negative_training_cases": negatives,
+            "training_rows": int(len(train)),
+            "holdout_rows": int(len(test)),
+            "holdout_cases": int(test["case_id"].nunique()),
             "holdout_event_rate": float(y_test.mean()),
             "brier_score": float(brier_score_loss(y_test, probabilities)),
             "log_loss": float(log_loss(y_test, probabilities, labels=[0, 1])),
@@ -207,6 +252,7 @@ def main():
                 "trained_through": train["valid_time"].max().isoformat(),
                 "holdout_start": test["valid_time"].min().isoformat(),
                 "model_type": "calibrated_logistic_baseline",
+                "split_method": "chronological case-group split",
             },
             output / (target_name + ".joblib"),
         )
