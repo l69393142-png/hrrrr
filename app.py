@@ -1412,12 +1412,11 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
                 "No isobaric pressure-level GRIB datasets decoded for this sounding. "
                 f"Available dataset dimensions: {dimensions[:8]}"
             )
-        ds = xr.merge(
-            datasets,
-            compat="override",
-            join="outer",
-            combine_attrs="drop_conflicts",
-        )
+        # Pressure-level GRIBs often split lower/middle/upper levels into
+        # separate cfgrib hypercubes with the same coordinate name. Combine
+        # by coordinate so GFS does not silently retain only the sparse
+        # upper-atmosphere hypercube.
+        ds = merge_pressure_hypercubes(datasets)
     else:
         ds = decoded
         if not has_pressure_levels(ds):
