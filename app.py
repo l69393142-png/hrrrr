@@ -1182,6 +1182,65 @@ def _quantity_value(value, target_unit):
         return None
 
 
+def detect_eml_layer(pressure_hpa, temperature_c, height_agl_m):
+    pressure = np.asarray(pressure_hpa, dtype=float)
+    temperature = np.asarray(temperature_c, dtype=float)
+    height = np.asarray(height_agl_m, dtype=float)
+    if not (len(pressure) == len(temperature) == len(height)) or len(pressure) < 3:
+        return None
+
+    segments = []
+    current = None
+    for index in range(len(pressure) - 1):
+        p_lower = pressure[index]
+        p_upper = pressure[index + 1]
+        z_lower = height[index]
+        z_upper = height[index + 1]
+        t_lower = temperature[index]
+        t_upper = temperature[index + 1]
+        p_mid = (p_lower + p_upper) / 2.0
+        depth = z_upper - z_lower
+        if not (400 <= p_mid <= 750) or not np.isfinite(depth) or depth <= 100:
+            qualifying = False
+            lapse = None
+        else:
+            lapse = (t_lower - t_upper) / (depth / 1000.0)
+            qualifying = np.isfinite(lapse) and lapse >= 7.5
+
+        if qualifying:
+            if current is None:
+                current = {"start": index, "end": index + 1, "depth": depth, "weighted_lapse": lapse * depth}
+            elif current["end"] == index:
+                current["end"] = index + 1
+                current["depth"] += depth
+                current["weighted_lapse"] += lapse * depth
+            else:
+                segments.append(current)
+                current = {"start": index, "end": index + 1, "depth": depth, "weighted_lapse": lapse * depth}
+        elif current is not None:
+            segments.append(current)
+            current = None
+
+    if current is not None:
+        segments.append(current)
+    if not segments:
+        return None
+
+    best = max(segments, key=lambda segment: segment["depth"])
+    if best["depth"] < 1000:
+        return None
+    start = best["start"]
+    end = best["end"]
+    return {
+        "base_pressure_hpa": float(pressure[start]),
+        "top_pressure_hpa": float(pressure[end]),
+        "base_height_agl_m": float(height[start]),
+        "top_height_agl_m": float(height[end]),
+        "depth_km": float(best["depth"] / 1000.0),
+        "mean_lapse_rate_c_km": float(best["weighted_lapse"] / best["depth"]),
+    }
+
+
 def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, longitude: float):
     if model not in MODEL_CONFIG:
         raise HTTPException(400, f"Unsupported model: {model}.")
@@ -1666,7 +1725,16 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
     if level700 and level500 and level500[1] > level700[1]:
         lapse = (level700[0] - level500[0]) / ((level500[1] - level700[1]) / 1000.0)
         diagnostics["lapse_rate_700_500_c_km"] = float(lapse)
-        diagnostics["eml_like_steep_midlevel_lapse_rate"] = bool(lapse >= 7.5)
+
+    eml_layer = detect_eml_layer(pressure, temperature, height)
+    diagnostics["eml_like_steep_midlevel_lapse_rate"] = eml_layer is not None
+    if eml_layer is not None:
+        diagnostics["eml_base_pressure_hpa"] = eml_layer["base_pressure_hpa"]
+        diagnostics["eml_top_pressure_hpa"] = eml_layer["top_pressure_hpa"]
+        diagnostics["eml_base_height_agl_m"] = eml_layer["base_height_agl_m"]
+        diagnostics["eml_top_height_agl_m"] = eml_layer["top_height_agl_m"]
+        diagnostics["eml_depth_km"] = eml_layer["depth_km"]
+        diagnostics["eml_mean_lapse_rate_c_km"] = eml_layer["mean_lapse_rate_c_km"]
     if level850 and level500 and level500[1] > level850[1]:
         diagnostics["lapse_rate_850_500_c_km"] = float(
             (level850[0] - level500[0]) / ((level500[1] - level850[1]) / 1000.0)
