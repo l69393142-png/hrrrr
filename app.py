@@ -1442,6 +1442,20 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
             f"Available dimensions: {dict(picked.sizes)}"
         )
 
+    pressure_candidate_debug = [
+        {
+            "coordinate": str(name),
+            "levels": int(len(values)),
+            "units": str(picked[name].attrs.get("units", "")),
+            "raw_levels": np.asarray(picked[name].values).reshape(-1)[:12].tolist(),
+            "temperature_variable": str(variable.name),
+        }
+        for name, values, variable in (
+            (candidate_name, candidate_values, candidate_variable)
+            for candidate_name, candidate_values, candidate_variable in temperature_candidates
+        )
+    ]
+
     # GRIB can contain multiple isobaric coordinate systems/hypercubes.
     # Select the temperature profile with the greatest number of levels,
     # rather than accidentally using a sparse upper-stratosphere coordinate.
@@ -1636,7 +1650,8 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
         f"surface_pressure_hpa={surface_pressure_hpa}; pressure_name={pressure_name}; "
         f"pressure_units={pressure_units}; pressure_raw_head={np.asarray(pressure_raw).reshape(-1)[:5].tolist()}; "
         f"pressure_shape={pressure.shape}; temperature_shape={temperature.shape}; dewpoint_shape={dewpoint.shape}; "
-        f"pressure_head={pressure[:5].tolist()}; pressure_tail={pressure[-5:].tolist()}"
+        f"pressure_head={pressure[:5].tolist()}; pressure_tail={pressure[-5:].tolist()}; "
+        f"pressure_candidates={pressure_candidate_debug}"
     )
 
     def height_at_pressure(pressure_quantity):
