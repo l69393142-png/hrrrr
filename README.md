@@ -69,7 +69,27 @@ when both U and V components are present. Grid responses include the two-dimensi
 latitude/longitude arrays, dimensions, units, cycle, forecast hour, valid time,
 resolution, and nulls for missing cells.
 
+## Model soundings
+
+`POST /sounding` returns a real model pressure-level profile with temperature,
+dewpoint, U/V wind, and geopotential-height data where available. MetPy derives
+lowest-model-level parcel CAPE/CIN, mixed-layer and most-unstable CAPE/CIN,
+DCAPE, LCL/LFC/EL, 0–1/0–3/0–6 km shear, Bunkers motion, 0–1/0–3 km SRH,
+EHI, fixed-layer STP, K-index, Showalter, Total Totals, precipitable water,
+freezing level, and a 700–500 hPa steep-lapse-rate signal.
+
+The lowest available pressure level is used as the parcel base; this is not a
+terrain-corrected surface parcel. Model 2 m temperature/dewpoint are returned
+separately. EML-like lapse-rate flags and fixed-layer SCP are diagnostic signals,
+not official classifications or calibrated severe-weather probabilities.
+
+The Base44 proxy is `get-model-sounding`. Live CI smoke tests exercise HRRR,
+GFS, and ECMWF IFS soundings.
+
 ## SPC outlook and refresh services
+
+The Base44 function `get-nws-alerts` proxies actual active National Weather
+Service alerts with a 60-second cache.
 
 The Base44 function `get-spc-outlooks` proxies official NOAA/SPC Day 1–2
 categorical, tornado, hail, and wind layers; Day 3 categorical and severe
