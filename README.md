@@ -22,6 +22,13 @@ Base44 backend-function proxies for calling it without exposing the API key.
 | RAP | 13 km | awp130pgrb | up to 21 h |
 | RRFS | 3 km | 2dfld / prslev | up to 84 h (cycle-dependent) |
 | REFS | 3 km | mean / prob (ensemble mean and parameter probabilities) | up to 60 h (starts at F01) |
+| GFS | ~25 km | 0p25 | up to 384 h (16 days) |
+| ECMWF IFS | ~9 km | oper | up to 240 h (10 days) |
+
+GFS supplies global deterministic guidance through 16 days; ECMWF IFS operational
+guidance extends through 10 days. The first global-model integration is intended
+for synoptic/environmental context and soundings, not direct high-resolution storm
+mode prediction. Convective-scale detail is limited by their coarser grids.
 
 Actual product availability depends on the run and forecast hour. RRFS post-processed
 products are on 3-hour cycle intervals; the API checks the real GRIB inventory rather
