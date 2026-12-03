@@ -16,7 +16,7 @@ Each row represents a defined geographic grid cell and forecast valid time.
 The CSV must include `case_id` (shared by every row from the same event/day),
 `label_quality` (`quality_controlled` or `reviewed`), and `valid_time` (UTC timestamp).
 - Predictor columns listed in `train_probability_models.py`
-- Binary event labels, where `0` means a verified non-event and `1` means a verified event: `tornado_event`, `significant_tornado_event`, `severe_wind_event`, `severe_hail_event`. Unknown labels must be blank/NA, never converted to zero.
+- Binary event labels, where `0` means a verified non-event and `1` means a verified event: `tornado_event`, `significant_tornado_event`, `severe_wind_event`, `significant_wind_event`, `severe_hail_event`, `significant_hail_event`. Unknown labels must be blank/NA, never converted to zero.
 
 Predictors include native model CAPE/CIN, lowest-model-level parcel diagnostics,
 ML/MU CAPE/CIN, 0–1/0–3 km SRH, 0–1/0–3/0–6 km bulk shear, LCL/LFC/EL heights,
