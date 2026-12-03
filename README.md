@@ -55,7 +55,7 @@ The API checks the actual GRIB inventory before returning a field:
 - Storm diagnostics: `srh_0_1`, `srh_0_3`, `maxuphl_2_5`, `gust`
 - Temperature/moisture: 2 m, 850 mb, and 700 mb temperature/dewpoint; 700/850/500 mb RH
 - Pressure/heights: `mslp`, 850/700/500/300/250 mb heights, `freezing_level`
-- Other: `pwat`, `snow_accum`, `snow_depth`, 700/500 mb vertical velocity
+- Other: `pwat`, 700/500 mb vertical velocity
 - REFS-only threshold probabilities: CAPE above 1000/2000 J/kg, CIN below -50 J/kg,
   0–3 km SRH above 200/400 m²/s², 2–5 km updraft helicity above 75/150 m²/s²,
   composite reflectivity above 40/50 dBZ, 10 m wind above 20.6/25.72/30.9 m/s,
