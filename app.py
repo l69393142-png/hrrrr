@@ -493,7 +493,9 @@ def point_consensus(
 
     usable = [item for item in samples if item.get("available")]
     values = [item["value"] for item in usable]
-    if values:
+    valid_times = {item.get("valid_time") for item in usable}
+    same_valid_time = len(valid_times) == 1 and None not in valid_times
+    if values and same_valid_time:
         center = float(np.median(values))
         spread = float(max(values) - min(values))
         mean = float(np.mean(values))
@@ -508,13 +510,14 @@ def point_consensus(
         },
         "models": samples,
         "consensus": {
-            "available": bool(values),
+            "available": bool(values) and same_valid_time,
+            "same_valid_time": same_valid_time,
             "median": center,
             "mean": mean,
             "spread": spread,
             "model_count": len(values),
             "method": "Unweighted median and spread of supplied model point samples.",
-            "valid_time_note": "Compare valid_time values; samples from different valid times are not a valid same-time blend.",
+            "valid_time_note": "Consensus is calculated only when every available model sample has the same valid_time. Different valid times are never blended.",
         },
         "guidance_classification": "experimental model consensus only; not a calibrated severe-weather probability",
     }
