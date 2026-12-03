@@ -21,3 +21,26 @@ jobs:
         run: python -m py_compile app.py
       - name: Run unit tests
         run: pytest -q
+      - name: Smoke test deployed model-status endpoint
+        run: |
+          python - <<'PY'
+          import json
+          import time
+          import urllib.request
+
+          url = "https://hrrrr.onrender.com/model-status"
+          last_error = None
+          for attempt in range(12):
+              try:
+                  with urllib.request.urlopen(url, timeout=150) as response:
+                      payload = json.loads(response.read().decode("utf-8"))
+                  assert set(payload["models"]) == {"hrrr", "rap", "rrfs"}
+                  print(json.dumps(payload, indent=2))
+                  break
+              except Exception as exc:
+                  last_error = exc
+                  print(f"Smoke test attempt {attempt + 1}/12: {exc}")
+                  time.sleep(15)
+          else:
+              raise SystemExit(f"Live model-status smoke test failed: {last_error}")
+          PY
