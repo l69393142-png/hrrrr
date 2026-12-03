@@ -1320,6 +1320,22 @@ def detect_eml_layer(pressure_hpa, temperature_c, height_agl_m):
     }
 
 
+def merge_pressure_hypercubes(datasets):
+    import xarray as xr
+
+    try:
+        return xr.combine_by_coords(
+            datasets,
+            data_vars="all",
+            coords="minimal",
+            compat="no_conflicts",
+            join="outer",
+            combine_attrs="override",
+        )
+    except Exception:
+        return xr.merge(datasets, compat="no_conflicts", join="outer")
+
+
 def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, longitude: float):
     if model not in MODEL_CONFIG:
         raise HTTPException(400, f"Unsupported model: {model}.")
