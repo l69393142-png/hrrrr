@@ -1,94 +1,90 @@
-# SkyCommand HRRR starter bridge
+# SkyCommand HRRR processing bridge
 
-This is a starter connection, not a finished operational severe-weather processor.
+This repository contains the Python service deployed at https://hrrrr.onrender.com
+and Base44 backend-function examples for securely calling it.
 
-## Why a separate Python service?
-HRRR files are GRIB2 numerical-model files. Herbie can locate/download model files,
-and xarray/cfgrib can read selected messages. Base44 backend functions are Deno
-functions, so use a small Python service for GRIB2 processing and let Base44 call it.
+## Current status and limitations
 
-## Run locally (Windows PowerShell)
+- The Render FastAPI service starts and exposes `/`, `/health`, and `/field`.
+- Requests to `/health` and `/field` require the `X-API-Key` header.
+- The currently implemented direct HRRR fields are: `sbcape`, `sbcin`,
+  `wind_sfc`, `wind_850`, `wind_500`, `refc`, and `precip`.
+- Other requested parameters are not implemented yet. They must remain unavailable,
+  not be shown as zero or fabricated.
+- This first version supports HRRR only. RAP and HREF are not connected.
+- HRRR is forecast model guidance, not observed radar or official NWS warnings.
+- The decoded grid is downsampled for delivery; the response includes the cycle,
+  forecast hour, units, bounding box, dimensions, and values.
 
-1. Install Python 3.11+.
-2. Open this folder in PowerShell.
-3. Create and activate a virtual environment:
+## Render configuration
 
-   ```powershell
-   py -3.11 -m venv .venv
-   .\.venv\Scripts\Activate.ps1
-   python -m pip install --upgrade pip
-   pip install -r requirements.txt
-   ```
+Render service: `hrrrr`
+URL: https://hrrrr.onrender.com
+Repository: https://github.com/l69393142-png/hrrrr
 
-4. Set a private token:
+Required Render environment variable:
 
-   ```powershell
-   $env:SKYCOMMAND_API_TOKEN = "replace-with-a-long-random-secret"
-   ```
+- `SKYCOMMAND_API_TOKEN`: a long random secret. Keep it private.
 
-5. Start the service:
+The same secret must be stored in Base44 as a backend secret. Do not put it in
+browser JavaScript, a public GitHub file, or a frontend environment variable.
 
-   ```powershell
-   uvicorn app:app --host 0.0.0.0 --port 8000
-   ```
-
-6. Open `http://127.0.0.1:8000/docs` and test `/health`.
-
-The local service is only reachable from your computer. Base44 cannot call
-127.0.0.1 on your computer. Deploy this service to a Python-capable host with
-persistent/background execution, or run it on a server with a public HTTPS URL.
-
-## Test HRRR inventory
-
-POST `/hrrr/inventory` with:
-
-```json
-{
-  "model_run_utc": "2026-12-02 12:00",
-  "forecast_hour": 1
-}
-```
-
-Add header:
-
-`Authorization: Bearer YOUR_SECRET`
-
-Use a model cycle that has finished publishing. HRRR files are large; start with
-one forecast hour and a limited subset rather than downloading every field/hour.
+If the token has ever been pasted into a public chat, rotate it and update both
+Render and Base44 with the new value.
 
 ## Base44 setup
 
-1. In Base44, create a backend function named `getHrrrStatus`.
-2. Use the example in `base44_function_example.js`.
-3. Add backend secrets:
-   - `HRRR_BRIDGE_URL` = your deployed service's HTTPS base URL
-   - `SKYCOMMAND_API_TOKEN` = the same private token configured on the Python service
-4. Call the Base44 function from the dashboard. Never expose the token in frontend code.
-5. Add a scheduled automation only after the service is deployed and tested.
-   Base44 scheduled automations use UTC cron schedules.
+Create these two backend functions in the Base44 app:
 
-## Severe-weather data plan
+1. Copy `base44/functions/getHrrrStatus.js` into
+   `functions/getHrrrStatus.js`.
+2. Copy `base44/functions/getHrrrField.js` into
+   `functions/getHrrrField.js`.
 
-HRRR fields must be checked in the model inventory before selecting GRIB messages.
-The production processor should extract and/or derive:
+Add these secrets in Base44's backend secrets/settings area:
 
-- Surface: 2 m temperature/dewpoint, 10 m wind, surface pressure, MSLP,
-  precipitation, surface-based CAPE/CIN when present.
-- Pressure/native profiles: temperature, dewpoint/specific humidity, U/V wind,
-  geopotential height on levels needed for vertical calculations.
-- Derived: 0–1 km / 0–3 km / 0–6 km bulk shear, SRH, lapse rates, LCL,
-  freezing level, precipitable water, and parcel-based CAPE/CIN.
-- Model-specific: simulated reflectivity and updraft-helicity fields where
-  available in the selected HRRR product/run.
+- `HRRR_BRIDGE_URL` = `https://hrrrr.onrender.com`
+- `SKYCOMMAND_API_TOKEN` = the exact same secret value configured on Render
 
-Not every requested index is a direct field in every HRRR product. Some must be
-calculated from vertical profiles, and exact selectors vary by product and run.
-Do not publish missing values as zero. Return null plus a quality/availability flag.
+Both functions use the Render service's required `X-API-Key` header.
+Do not use `Authorization: Bearer`; this service does not accept that header.
 
-## Important operational rules
+The frontend should call the Base44 functions, never the Render service directly.
+That keeps the private token out of browser requests.
 
-- HRRR is forecast guidance, not live observed radar.
-- Show model initialization time, forecast hour, valid time, and data age.
-- Keep official NWS warnings separate from model-derived AI alerts.
-- Do not label model updraft helicity as a confirmed tornado or a tornado warning.
-- Limit geographic extraction to the Northern Michigan region to reduce bandwidth.
+## Example frontend calls
+
+Use the Base44 SDK's function invocation method in your app:
+
+- `getHrrrStatus` to retrieve the latest available cycle and fields.
+- `getHrrrField` with query parameters `field`, `cycle`, `hour`, and `stride`.
+
+The exact SDK invocation syntax depends on the Base44 project template. Keep the
+function names and parameter names consistent with the backend files.
+
+## Local development
+
+Python 3.11+ is recommended.
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+pip install -r requirements.txt
+$env:SKYCOMMAND_API_TOKEN = "your-private-random-secret"
+uvicorn app:app --host 0.0.0.0 --port 8000
+```
+
+Test the public service root at `http://127.0.0.1:8000/`. The protected
+`/health` and `/field` routes require `X-API-Key`.
+
+## Next engineering work
+
+1. Verify HRRR inventory and a real field extraction against a current cycle.
+2. Add the remaining direct HRRR fields only after confirming their GRIB selectors.
+3. Derive profile-based fields (shear, SRH, lapse rates, LCL, etc.) from real
+   vertical profiles with unit tests.
+4. Add RAP and HREF as separate model providers.
+5. Build a trained, independently verified probability model before publishing
+   calibrated tornado, wind, or hail probabilities. Parameter thresholds alone
+   must not be labelled as NADOCAST probabilities.
