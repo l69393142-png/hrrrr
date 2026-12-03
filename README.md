@@ -69,6 +69,16 @@ when both U and V components are present. Grid responses include the two-dimensi
 latitude/longitude arrays, dimensions, units, cycle, forecast hour, valid time,
 resolution, and nulls for missing cells.
 
+## Calibrated severe-hazard probabilities
+
+`GET /probability-status` reports whether the tornado, significant-tornado,
+severe-wind, and large-hail probability models are operational. The endpoint
+currently reports `not_trained`. The 1–90% display target is not activated
+until archived predictors, verified event labels, chronological validation,
+and probability calibration are complete. The system does not convert CAPE,
+SRH, STP, SCP, or REFS environmental threshold probabilities into fabricated
+hazard-event probabilities.
+
 ## Model soundings
 
 `POST /sounding` returns a real model pressure-level profile with temperature,
