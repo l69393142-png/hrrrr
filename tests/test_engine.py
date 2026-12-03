@@ -41,7 +41,8 @@ def test_cape_field_is_inventory_driven():
 def test_field_catalog_has_profile_and_surface_data():
     expected = {
         "sbcape", "sbcin", "mlcape", "mucape", "mucin",
-        "wind_sfc", "wind_850", "wind_700", "wind_500",
-        "t2m", "td2m", "t850", "td850", "rh700", "hgt500",
+        "wind_sfc", "wind_925", "wind_850", "wind_700", "wind_500",
+        "wind_300", "wind_250", "t2m", "td2m", "t850", "td850",
+        "rh700", "hgt500", "srh_0_1", "srh_0_3", "pwat", "gust",
     }
     assert expected.issubset(FIELD_SPECS)
