@@ -1,7 +1,7 @@
 import { createClientFromRequest } from "npm:@base44/sdk";
 import { secrets } from "base44:runtime";
 
-const MODELS = new Set(["hrrr", "rap", "rrfs"]);
+const MODELS = new Set(["hrrr", "rap", "rrfs", "refs"]);
 const FIELDS = new Set([
   "sbcape", "sbcin", "mlcape", "mucape", "mucin", "refc", "precip",
   "wind_sfc", "wind_850", "wind_700", "wind_500", "t2m", "td2m",
@@ -39,14 +39,14 @@ export default async function (req: Request): Promise<Response> {
   const hour = read("hour", "0");
   const stride = read("stride", "5");
 
-  if (!MODELS.has(model)) return Response.json({ error: "Model must be hrrr, rap, or rrfs." }, { status: 400 });
+  if (!MODELS.has(model)) return Response.json({ error: "Model must be hrrr, rap, rrfs, or refs." }, { status: 400 });
   if (!FIELDS.has(field)) return Response.json({ error: "Unsupported model field.", supportedFields: [...FIELDS] }, { status: 400 });
   if (!cycle || Number.isNaN(Date.parse(cycle))) return Response.json({ error: "A valid ISO cycle timestamp is required." }, { status: 400 });
   if (!/^\d+$/.test(hour) || !/^\d+$/.test(stride) || Number(stride) < 1 || Number(stride) > 30) {
     return Response.json({ error: "Invalid forecast hour or stride." }, { status: 400 });
   }
 
-  const maxHour = model === "rap" ? 21 : model === "hrrr" ? 48 : 84;
+  const maxHour = model === "rap" ? 21 : model === "hrrr" ? 48 : model === "refs" ? 60 : 84;
   if (Number(hour) > maxHour) {
     return Response.json({ error: model.toUpperCase() + " forecast hour must be 0-" + maxHour + "." }, { status: 400 });
   }
