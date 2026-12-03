@@ -45,19 +45,26 @@ jobs:
       - name: Train case-grouped calibrated research models
         if: steps.data.outputs.available == 'true'
         id: train
-        continue-on-error: true
         run: |
+          set +e
           python ml/train_probability_models.py \
             --input ml/training_data/curated.csv \
             --output-dir trained_models \
-            --min-positive-cases 30
-      - name: Handle insufficient archive without promoting a model
-        if: steps.data.outputs.available == 'true' && steps.train.outcome == 'failure'
-        run: |
-          echo "Training did not complete. Inspect the log and archive quality; no model is promoted."
-          exit 1
+            --min-positive-cases 30 > /tmp/skycommand-training.log 2>&1
+          status=$?
+          set -e
+          cat /tmp/skycommand-training.log
+          if [ "$status" -ne 0 ]; then
+            if grep -Eq "At least 100 quality-controlled samples are required|Too few independent cases" /tmp/skycommand-training.log; then
+              echo "trained=false" >> "$GITHUB_OUTPUT"
+              echo "Not enough independent quality-controlled cases yet; no model was trained."
+              exit 0
+            fi
+            exit "$status"
+          fi
+          echo "trained=true" >> "$GITHUB_OUTPUT"
       - name: Commit research artifacts
-        if: steps.data.outputs.available == 'true' && steps.train.outcome == 'success'
+        if: steps.data.outputs.available == 'true' && steps.train.outputs.trained == 'true'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
