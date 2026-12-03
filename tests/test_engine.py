@@ -10,6 +10,8 @@ from app import (
     available_fields,
     field_is_present,
     forecast_hour_is_supported,
+    make_model,
+    model_inventory,
     normalize_forecast_hour,
     parse_cycle,
     probability_status,
@@ -129,3 +131,42 @@ def test_hazard_probabilities_stay_disabled_until_calibrated_model_exists():
         "tornado", "significant_tornado", "severe_wind", "large_hail"
     }
     assert status["target_probability_display_range"] == [1, 90]
+
+
+
+def test_ifs_inventory_reads_surface_and_pressure_products_separately(monkeypatch):
+    calls = []
+
+    def fake_inventory(model, cycle_iso, hour, group):
+        calls.append(group)
+        return (group,)
+
+    monkeypatch.setattr("app.cached_inventory", fake_inventory)
+    cycle = datetime(2026, 12, 3, 0, tzinfo=timezone.utc)
+    inventory = model_inventory("ifs", cycle, 0)
+
+    assert calls == ["sfc", "prs"]
+    assert inventory["sfc"] == ("sfc",)
+    assert inventory["prs"] == ("prs",)
+
+
+def test_ifs_pressure_fields_request_pressure_level_file(monkeypatch):
+    captured = {}
+
+    class FakeHerbie:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setattr("app.Herbie", FakeHerbie)
+    cycle = datetime(2026, 12, 3, 0, tzinfo=timezone.utc)
+    make_model("ifs", cycle, 24, "prs")
+    assert captured["levtype"] == "pl"
+    make_model("ifs", cycle, 24, "sfc")
+    assert captured["levtype"] == "sfc"
+
+
+def test_ifs_additional_pressure_level_inventory_selectors():
+    assert field_is_present([":t:700:pl:g:0001:od:fc:oper"], "t700", "ifs")
+    assert field_is_present([":gh:700:pl:g:0001:od:fc:oper"], "hgt700", "ifs")
+    assert field_is_present([":gh:300:pl:g:0001:od:fc:oper"], "hgt300", "ifs")
+    assert field_is_present([":gh:250:pl:g:0001:od:fc:oper"], "hgt250", "ifs")
