@@ -75,6 +75,23 @@ def main():
         "maximum": refs_probability["max"],
     })
 
+    # Verify long-range global pressure-level products, including the IFS
+    # 0.1-degree pressure-level file at forecast hour 228 (Day 10 midpoint).
+    for model in ("gfs", "ifs"):
+        cycle = cycles[model]
+        long_field = extract_grid(model, "hgt500", cycle, 228, 100)
+        if not long_field.get("available"):
+            raise SystemExit(f"{model}: Day-10 500 mb height failed: {long_field.get('reason')}")
+        if long_field["forecast_hour"] != 228:
+            raise SystemExit(f"{model}: long-range valid hour was mislabeled.")
+        print({
+            "model": model,
+            "field": "hgt500",
+            "forecast_hour": long_field["forecast_hour"],
+            "valid_time": long_field["valid_time"],
+            "units": long_field["units"],
+        })
+
     if len(results) != 6:
         raise SystemExit("Did not successfully decode a live field from all six models.")
 
