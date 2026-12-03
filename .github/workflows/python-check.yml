@@ -33,6 +33,7 @@ jobs:
           deno check base44/functions/get-spc-outlooks/entry.ts
           deno check base44/functions/get-nws-alerts/entry.ts
           deno check base44/functions/get-model-sounding/entry.ts
+          deno check base44/functions/get-probability-status/entry.ts
       - name: Inspect live REFS probability product inventory
         run: python scripts/inspect_refs_prob_inventory.py
       - name: Decode a real field from HRRR RAP RRFS REFS GFS and IFS
