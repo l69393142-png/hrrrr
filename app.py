@@ -1340,6 +1340,7 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
         except Exception as exc:
             surface[key] = None
             errors[field] = str(exc)[:180]
+    surface["surface_pressure_hpa"] = surface_pressure_hpa
 
     profile = []
     for index in range(len(pressure)):
@@ -1371,7 +1372,7 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
         "diagnostic_errors": errors,
         "height_source": height_source,
         "dewpoint_source": dewpoint_source,
-        "parcel_reference": "Lowest available pressure level; not terrain-corrected to the model surface.",
+        "parcel_reference": "Lowest available above-ground pressure level; still not a full terrain-following surface parcel.",
         "eml_note": "The EML-like flag is a steep 700-500 hPa lapse-rate signal, not a full elevated-mixed-layer classification.",
         "probability_note": "CAPE, shear, SRH, EHI, and STP are environmental diagnostics/indices, not calibrated tornado or severe-weather probabilities.",
     }
