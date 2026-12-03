@@ -470,6 +470,7 @@ def point_consensus(
                 (lons - request.longitude) * coslat
             ) ** 2
             distance[~np.isfinite(vals)] = np.inf
+            distance[~np.isfinite(distance)] = np.inf
             index = int(np.argmin(distance))
             if not np.isfinite(distance[index]):
                 raise RuntimeError("No valid grid cell near requested point.")
