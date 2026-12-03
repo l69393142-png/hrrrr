@@ -13,6 +13,8 @@ from app import (
     forecast_hour_is_supported,
     make_model,
     model_inventory,
+    ncei_local_time_to_utc,
+    ncei_timezone_offset,
     normalize_forecast_hour,
     parse_cycle,
     probability_status,
@@ -231,3 +233,15 @@ def test_ifs_valid_time_falls_back_to_previous_00z_cycle(monkeypatch):
     assert result["forecast_hour"] == 240
     assert result["cycle_fallback_hours"] == 12
     assert parse_cycle(result["valid_time"]) == target
+
+
+
+def test_ncei_local_standard_time_is_converted_to_utc():
+    assert ncei_timezone_offset("CST-6") == -6
+    assert ncei_timezone_offset("EST-5") == -5
+    converted = ncei_local_time_to_utc("12/01/2025 18:00:00", "CST-6")
+    assert converted == datetime(2025, 12, 2, 0, 0, tzinfo=timezone.utc)
+
+
+def test_ncei_missing_timezone_is_not_guessed():
+    assert ncei_local_time_to_utc("12/01/2025 18:00:00", "") is None
