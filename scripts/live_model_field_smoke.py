@@ -29,6 +29,22 @@ def main():
         results.append(result)
         print(result)
 
+    refs_cycle, _, refs_error = discover_latest_cycle("refs")
+    if refs_cycle is None:
+        raise SystemExit("REFS: no live cycle found (" + str(refs_error) + ")")
+    refs_probability = extract_grid("refs", "refs_prob_cape_gt2000", refs_cycle, 1, 100)
+    if not refs_probability.get("available"):
+        raise SystemExit("REFS probability field failed: " + str(refs_probability.get("reason")))
+    print({
+        "model": "refs",
+        "field": "refs_prob_cape_gt2000",
+        "cycle": refs_probability["cycle"],
+        "valid_time": refs_probability["valid_time"],
+        "units": refs_probability["units"],
+        "minimum": refs_probability["min"],
+        "maximum": refs_probability["max"],
+    })
+
     if len(results) != 4:
         raise SystemExit("Did not successfully decode a live field from all four models.")
 
