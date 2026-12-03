@@ -8,6 +8,7 @@ Base44 backend-function proxies for calling it without exposing the API key.
 - Render service: `hrrrr`
 - API: https://hrrrr.onrender.com
 - Public liveness endpoint: `GET /status`
+- Public live model inventory: `GET /model-status` (cached for five minutes)
 - Protected model inventory: `GET /health`
 - Protected model catalog: `GET /catalog`
 - Protected grid extraction: `GET /field`
@@ -82,6 +83,10 @@ directly. Example function names are `get-hrrr-status`, `get-hrrr-field`, and
 `get-model-consensus`. The field function accepts `model`, `field`, `cycle`,
 `hour`, and `stride` query parameters. The consensus function accepts a JSON
 body with `field`, `latitude`, `longitude`, and model `runs`.
+
+## Probability-model research scaffold
+
+The isolated `ml/` folder now contains a chronological training/evaluation pipeline. It requires a curated historical dataset with real atmospheric predictors and verified event labels. It trains calibrated research baselines and reports Brier score, log loss, ROC-AUC, average precision, and reliability bins. It does not publish operational probabilities until the dataset and independent verification support them.
 
 ## Multi-model consensus
 
