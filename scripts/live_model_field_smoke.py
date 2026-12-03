@@ -12,6 +12,7 @@ from app import (
     discover_latest_cycle,
     extract_grid,
     extract_point,
+    forecast_hour_is_supported,
     point_consensus,
 )
 
@@ -75,18 +76,26 @@ def main():
     if len(results) != 6:
         raise SystemExit("Did not successfully decode a live field from all six models.")
 
-    target_valid_time = max(
-        cycle + timedelta(hours=1 if model == "refs" else 0)
-        for model, cycle in cycles.items()
-    )
+    latest_cycle = max(cycles.values())
+    next_three_hour = ((latest_cycle.hour // 3) + 1) * 3
+    target_valid_time = latest_cycle.replace(
+        hour=0, minute=0, second=0, microsecond=0
+    ) + timedelta(hours=next_three_hour)
+
     runs = []
     for model, cycle in cycles.items():
         hour = int((target_valid_time - cycle).total_seconds() // 3600)
-        runs.append(ModelRun(
-            model=model,
-            cycle=cycle.isoformat().replace("+00:00", "Z"),
-            hour=hour,
-        ))
+        if forecast_hour_is_supported(model, hour):
+            runs.append(ModelRun(
+                model=model,
+                cycle=cycle.isoformat().replace("+00:00", "Z"),
+                hour=hour,
+            ))
+
+    if len(runs) < 4:
+        raise SystemExit(
+            f"Only {len(runs)} models support common valid time {target_valid_time.isoformat()}."
+        )
 
     os.environ["SKYCOMMAND_API_TOKEN"] = "ci-smoke-token"
     consensus = point_consensus(
@@ -99,8 +108,8 @@ def main():
         x_api_key="ci-smoke-token",
     )
     if not consensus["consensus"]["available"]:
-        raise SystemExit("Same-valid-time four-model point consensus failed: " + str(consensus["consensus"]))
-    print({"four_model_consensus": consensus["consensus"], "valid_time": target_valid_time.isoformat()})
+        raise SystemExit("Same-valid-time multi-model point consensus failed: " + str(consensus["consensus"]))
+    print({"multi_model_consensus": consensus["consensus"], "valid_time": target_valid_time.isoformat()})
 
 
 if __name__ == "__main__":
