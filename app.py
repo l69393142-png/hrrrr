@@ -910,35 +910,46 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
     if ds is None or not ds.data_vars:
         raise RuntimeError("No pressure-level fields decoded for this sounding.")
 
+    picked = ds.herbie.pick_points(
+        pd.DataFrame({"latitude": [latitude], "longitude": [longitude]}),
+        method="nearest",
+    )
     pressure_name = next(
         (
-            name for name in ds.coords
+            name for name in picked.coords
             if "isobaric" in name.lower() or name.lower() == "pressure"
         ),
         None,
     )
     if pressure_name is None:
-        raise RuntimeError("The decoded profile has no pressure-level coordinate.")
+        pressure_name = next(
+            (
+                name for name in picked.dims
+                if "isobaric" in name.lower() or name.lower() == "pressure"
+            ),
+            None,
+        )
+    if pressure_name is None or pressure_name not in picked:
+        raise RuntimeError(
+            "The selected point has no pressure-level coordinate. "
+            f"Available dimensions: {dict(picked.sizes)}"
+        )
 
-    picked = ds.herbie.pick_points(
-        pd.DataFrame({"latitude": [latitude], "longitude": [longitude]}),
-        method="nearest",
-    )
     pressure = np.asarray(picked[pressure_name].values).squeeze()
     pressure_units = str(picked[pressure_name].attrs.get("units", "")).lower()
     if "pa" in pressure_units and "hpa" not in pressure_units:
         pressure = pressure / 100.0
 
-    temperature_var = _profile_variable(ds, {"t", "tmp"}, pressure_name)
-    dewpoint_var = _profile_variable(ds, {"d", "dpt", "td"}, pressure_name)
-    u_var = _profile_variable(ds, {"u", "ugrd"}, pressure_name)
-    v_var = _profile_variable(ds, {"v", "vgrd"}, pressure_name)
-    height_var = _profile_variable(ds, {"gh", "hgt"}, pressure_name)
+    temperature_var = _profile_variable(picked, {"t", "tmp"}, pressure_name)
+    dewpoint_var = _profile_variable(picked, {"d", "dpt", "td"}, pressure_name)
+    u_var = _profile_variable(picked, {"u", "ugrd"}, pressure_name)
+    v_var = _profile_variable(picked, {"v", "vgrd"}, pressure_name)
+    height_var = _profile_variable(picked, {"gh", "hgt"}, pressure_name)
 
     def picked_values(variable):
         if variable is None:
             return None
-        return _profile_values(picked[variable.name])
+        return _profile_values(variable)
 
     temperature = picked_values(temperature_var)
     dewpoint = picked_values(dewpoint_var)
