@@ -1,5 +1,3 @@
-import { secrets } from "base44:runtime";
-
 const MODELS = new Set(["hrrr", "rap", "rrfs", "refs"]);
 const FIELDS = new Set([
   "sbcape", "sbcin", "mlcape", "mucape", "mucin", "refc", "precip",
@@ -7,13 +5,13 @@ const FIELDS = new Set([
   "mslp", "t850", "td850", "rh700", "hgt500"
 ]);
 
-export default async function (req: Request): Promise<Response> {
+Deno.serve(async (req: Request) => {
   if (req.method !== "GET" && req.method !== "POST") {
     return Response.json({ error: "Method not allowed." }, { status: 405 });
   }
 
-  const bridge = secrets.get("HRRR_BRIDGE_URL");
-  const token = secrets.get("SKYCOMMAND_API_TOKEN");
+  const bridge = Deno.env.get("HRRR_BRIDGE_URL");
+  const token = Deno.env.get("SKYCOMMAND_API_TOKEN");
   if (!bridge || !token) {
     return Response.json({ error: "Missing server secrets HRRR_BRIDGE_URL or SKYCOMMAND_API_TOKEN." }, { status: 500 });
   }
@@ -73,4 +71,4 @@ export default async function (req: Request): Promise<Response> {
   } catch {
     return Response.json({ error: "Model field request failed upstream." }, { status: 502 });
   }
-}
+});
