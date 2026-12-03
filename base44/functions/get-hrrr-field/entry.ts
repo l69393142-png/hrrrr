@@ -1,4 +1,3 @@
-import { createClientFromRequest } from "npm:@base44/sdk";
 import { secrets } from "base44:runtime";
 
 const MODELS = new Set(["hrrr", "rap", "rrfs", "refs"]);
@@ -9,9 +8,6 @@ const FIELDS = new Set([
 ]);
 
 export default async function (req: Request): Promise<Response> {
-  const base44 = createClientFromRequest(req);
-  const user = await base44.auth.me();
-  if (!user) return Response.json({ error: "Sign in required." }, { status: 401 });
   if (req.method !== "GET" && req.method !== "POST") {
     return Response.json({ error: "Method not allowed." }, { status: 405 });
   }
