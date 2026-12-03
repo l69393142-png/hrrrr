@@ -12,6 +12,7 @@ from app import (
     forecast_hour_is_supported,
     normalize_forecast_hour,
     parse_cycle,
+    probability_status,
 )
 
 
@@ -117,3 +118,14 @@ def test_forecast_hour_intervals_for_all_model_families():
     assert forecast_hour_is_supported("ifs", 144)
     assert forecast_hour_is_supported("ifs", 150)
     assert not forecast_hour_is_supported("ifs", 151)
+
+
+
+def test_hazard_probabilities_stay_disabled_until_calibrated_model_exists():
+    status = probability_status()
+    assert status["status"] == "not_trained"
+    assert status["operational"] is False
+    assert set(status["hazards"]) == {
+        "tornado", "significant_tornado", "severe_wind", "large_hail"
+    }
+    assert status["target_probability_display_range"] == [1, 90]
