@@ -13,6 +13,7 @@ from app import (
     discover_latest_cycle,
     discover_cycle_for_valid_time,
     extract_grid,
+    extract_grid_for_valid_time,
     extract_point,
     forecast_consensus,
     forecast_hour_is_supported,
