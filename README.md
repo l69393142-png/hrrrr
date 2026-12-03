@@ -35,6 +35,16 @@ products are on 3-hour cycle intervals; the API checks the real GRIB inventory r
 than assuming every run or field exists. Herbie supports the NOAA model data sources
 used by these adapters.
 
+## Multi-model point guidance
+
+- `POST /point-consensus` compares explicitly selected model runs.
+- `POST /forecast-consensus` discovers each model's latest available cycle,
+  selects a forecast hour that matches a requested UTC valid time, and returns
+  a same-valid-time model median and spread where at least two compatible
+  models have real data. It never fills missing values or invents a model.
+- This blend is descriptive numerical guidance, not a severe-hazard probability
+  and not a statistically skill-weighted blend.
+
 ## Field catalog
 
 The API checks the actual GRIB inventory before returning a field:
@@ -65,6 +75,7 @@ Protected routes require:
 
 `X-API-Key: YOUR_PRIVATE_TOKEN`
 
+The Base44 field proxy accepts HRRR, RAP, RRFS, REFS, GFS, and ECMWF IFS.
 The Render service reads the token from the environment variable
 `SKYCOMMAND_API_TOKEN`. Never commit the token to GitHub or place it in browser
 JavaScript. The same value belongs in Base44 backend secrets only.
