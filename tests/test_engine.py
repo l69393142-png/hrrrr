@@ -6,6 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import (
     FIELD_SPECS,
+    detect_eml_layer,
     MODEL_CONFIG,
     detect_eml_layer,
     available_fields,
