@@ -67,9 +67,12 @@ FIELD_SPECS = {
     "refc": {"group": "sfc", "pattern": r":REFC:"},
     "precip": {"group": "sfc", "pattern": r":APCP:"},
     "wind_sfc": {"group": "sfc", "pattern": r":(UGRD|VGRD):10 m"},
+    "wind_925": {"group": "prs", "pattern": r":(UGRD|VGRD):925 mb"},
     "wind_850": {"group": "prs", "pattern": r":(UGRD|VGRD):850 mb"},
     "wind_700": {"group": "prs", "pattern": r":(UGRD|VGRD):700 mb"},
     "wind_500": {"group": "prs", "pattern": r":(UGRD|VGRD):500 mb"},
+    "wind_300": {"group": "prs", "pattern": r":(UGRD|VGRD):300 mb"},
+    "wind_250": {"group": "prs", "pattern": r":(UGRD|VGRD):250 mb"},
     "t2m": {"group": "sfc", "pattern": r":TMP:2 m"},
     "td2m": {"group": "sfc", "pattern": r":DPT:2 m"},
     "mslp": {"group": "sfc", "pattern": r":PRMSL:mean sea level:"},
@@ -77,9 +80,30 @@ FIELD_SPECS = {
     "td850": {"group": "prs", "pattern": r":DPT:850 mb"},
     "rh700": {"group": "prs", "pattern": r":RH:700 mb"},
     "hgt500": {"group": "prs", "pattern": r":HGT:500 mb"},
+    "t700": {"group": "prs", "pattern": r":TMP:700 mb"},
+    "td700": {"group": "prs", "pattern": r":DPT:700 mb"},
+    "rh850": {"group": "prs", "pattern": r":RH:850 mb"},
+    "rh500": {"group": "prs", "pattern": r":RH:500 mb"},
+    "hgt700": {"group": "prs", "pattern": r":HGT:700 mb"},
+    "hgt300": {"group": "prs", "pattern": r":HGT:300 mb"},
+    "hgt250": {"group": "prs", "pattern": r":HGT:250 mb"},
+    "srh_0_1": {"group": "sfc", "pattern": r":HLCY:1000-0 m above ground"},
+    "srh_0_3": {"group": "sfc", "pattern": r":HLCY:3000-0 m above ground"},
+    "pwat": {"group": "sfc", "pattern": r":PWAT:entire atmosphere"},
+    "gust": {"group": "sfc", "pattern": r":GUST:surface"},
+    "maxuphl_2_5": {"group": "sfc", "pattern": r":MXUPHL:5000-2000 m above ground"},
+    "maxref_1km": {"group": "sfc", "pattern": r":MAXREF:1000 m above ground"},
+    "snow_accum": {"group": "sfc", "pattern": r":ASNOW:surface"},
+    "snow_depth": {"group": "sfc", "pattern": r":SNOD:surface"},
+    "vvel_700": {"group": "prs", "pattern": r":VVEL:700 mb"},
+    "vvel_500": {"group": "prs", "pattern": r":VVEL:500 mb"},
+    "freezing_level": {"group": "prs", "pattern": r":HGT:0C isotherm"},
 }
 
-WIND_FIELDS = {"wind_sfc", "wind_850", "wind_700", "wind_500"}
+WIND_FIELDS = {
+    "wind_sfc", "wind_925", "wind_850", "wind_700",
+    "wind_500", "wind_300", "wind_250"
+}
 
 
 def authorize(x_api_key: str | None):
