@@ -823,6 +823,20 @@ NCEI_INDEX_URL = "https://www.ncei.noaa.gov/pub/data/swdi/stormevents/csvfiles/"
 NCEI_CACHE = {}
 
 
+def ncei_timezone_offset(value):
+    match = re.search(r"([A-Z]{2,5})\\s*([+-]\\d+(?:\\.\\d+)?)", str(value).upper())
+    return float(match.group(2)) if match else None
+
+
+def ncei_local_time_to_utc(value, timezone_value):
+    parsed = pd.to_datetime(value, errors="coerce")
+    offset = ncei_timezone_offset(timezone_value)
+    if pd.isna(parsed) or offset is None:
+        return None
+    local_time = parsed.to_pydatetime().replace(tzinfo=None)
+    return (local_time - timedelta(hours=offset)).replace(tzinfo=timezone.utc)
+
+
 def load_ncei_storm_events(year: int):
     cached = NCEI_CACHE.get(year)
     if cached and time.monotonic() - cached["timestamp"] < 86400:
@@ -868,27 +882,16 @@ def load_ncei_storm_events(year: int):
     )]
     events = []
 
-    def parse_local_time(value):
-        parsed = pd.to_datetime(value, errors="coerce")
-        if pd.isna(parsed):
-            return None
-        return parsed.to_pydatetime().replace(tzinfo=None)
-
-    def timezone_offset(value):
-        match = re.search(r"([A-Z]{2,5})\\s*([+-]\\d+(?:\\.\\d+)?)", str(value).upper())
-        if not match:
-            return None
-        return float(match.group(2))
-
     for row in frame.to_dict("records"):
         event_id = str(row.get("EVENT_ID", "")).strip()
         if not event_id or event_id.lower() == "nan":
             continue
-        local_time = parse_local_time(row.get("BEGIN_DATE_TIME"))
-        offset = timezone_offset(row.get("CZ_TIMEZONE"))
-        if local_time is None or offset is None:
+        begin_utc = ncei_local_time_to_utc(
+            row.get("BEGIN_DATE_TIME"),
+            row.get("CZ_TIMEZONE"),
+        )
+        if begin_utc is None:
             continue
-        begin_utc = (local_time - timedelta(hours=offset)).replace(tzinfo=timezone.utc)
 
         try:
             latitude = float(row.get("BEGIN_LAT"))
