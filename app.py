@@ -729,7 +729,7 @@ def extract_point(model: str, field: str, cycle: datetime, hour: int, latitude: 
             "reason": "Field is not present in this model cycle/product inventory.",
         }
 
-    ds = h.xarray(pattern)
+    ds = decode_field_dataset(h, pattern, field)
     if ds is None or not ds.data_vars:
         raise RuntimeError("The GRIB selector matched but no data variables decoded.")
 
