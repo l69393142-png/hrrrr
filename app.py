@@ -824,7 +824,7 @@ NCEI_CACHE = {}
 
 
 def ncei_timezone_offset(value):
-    match = re.search(r"([A-Z]{2,5})\\s*([+-]\\d+(?:\\.\\d+)?)", str(value).upper())
+    match = re.search(r"([A-Z]{2,5})\s*([+-]\d+(?:\.\d+)?)", str(value).upper())
     return float(match.group(2)) if match else None
 
 
