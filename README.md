@@ -1,66 +1,122 @@
-# SkyCommand HRRR processing bridge
+# SkyCommand multi-model weather engine
 
-This repository contains the Python service deployed at https://hrrrr.onrender.com
-and Base44 backend-function examples for securely calling it.
+This repository contains the Python GRIB2 processing API deployed on Render and
+Base44 backend-function proxies for calling it without exposing the API key.
 
-## Current status and limitations
+## Live service
 
-- The Render FastAPI service starts and exposes `/`, `/health`, and `/field`.
-- Requests to `/health` and `/field` require the `X-API-Key` header.
-- The currently implemented direct HRRR fields are: `sbcape`, `sbcin`,
-  `wind_sfc`, `wind_850`, `wind_500`, `refc`, and `precip`.
-- Other requested parameters are not implemented yet. They must remain unavailable,
-  not be shown as zero or fabricated.
-- This first version supports HRRR only. RAP and HREF are not connected.
-- HRRR is forecast model guidance, not observed radar or official NWS warnings.
-- The decoded grid is downsampled for delivery; the response includes the cycle,
-  forecast hour, units, bounding box, dimensions, and values.
+- Render service: `hrrrr`
+- API: https://hrrrr.onrender.com
+- Public liveness endpoint: `GET /status`
+- Protected model inventory: `GET /health`
+- Protected model catalog: `GET /catalog`
+- Protected grid extraction: `GET /field`
+- Protected point consensus: `POST /point-consensus`
 
-## Render configuration
+## Model support
 
-Render service: `hrrrr`
-URL: https://hrrrr.onrender.com
-Repository: https://github.com/l69393142-png/hrrrr
+| Model | Grid spacing | Current backend product | Forecast range |
+|---|---:|---|---:|
+| HRRR | 3 km | sfc / prs | up to 48 h |
+| RAP | 13 km | awp130pgrb | up to 21 h |
+| RRFS | 3 km | 2dfld / prslev | up to 84 h |
 
-Required Render environment variable:
+Actual product availability depends on the run and forecast hour. RRFS post-processed
+products are on 3-hour cycle intervals; the API checks the real GRIB inventory rather
+than assuming every run or field exists. Herbie supports the NOAA model data sources
+used by these adapters.
 
-- `SKYCOMMAND_API_TOKEN`: a long random secret. Keep it private.
+## Field catalog
 
-The same secret must be stored in Base44 as a backend secret. Do not put it in
-browser JavaScript, a public GitHub file, or a frontend environment variable.
+The API checks the actual GRIB inventory before returning a field:
 
-If the token has ever been pasted into a public chat, rotate it and update both
-Render and Base44 with the new value.
+- Thermodynamics: `sbcape`, `sbcin`, `mlcape`, `mucape`, `mucin`
+- Reflectivity/precipitation: `refc`, `precip`
+- Wind speed: `wind_sfc`, `wind_850`, `wind_700`, `wind_500`
+- Temperature/moisture: `t2m`, `td2m`, `t850`, `td850`, `rh700`
+- Pressure/heights: `mslp`, `hgt500`
 
-## Base44 setup
+A field may be absent in a particular model run. Absent fields are returned as
+unavailable; missing values are never filled with zero. Wind speed is only returned
+when both U and V components are present. Grid responses include the two-dimensional
+latitude/longitude arrays, dimensions, units, cycle, forecast hour, valid time,
+resolution, and nulls for missing cells.
 
-These files use the current Base44 CLI folder layout:
+## Authentication
+
+Protected routes require:
+
+`X-API-Key: YOUR_PRIVATE_TOKEN`
+
+The Render service reads the token from the environment variable
+`SKYCOMMAND_API_TOKEN`. Never commit the token to GitHub or place it in browser
+JavaScript. The same value belongs in Base44 backend secrets only.
+
+A token was previously exposed during setup. Rotate it before public launch:
+generate a new random value, set it as Render's `SKYCOMMAND_API_TOKEN`, and set
+the exact same value in Base44's `SKYCOMMAND_API_TOKEN` secret. Do not paste it
+into chat or a source file.
+
+## Base44 backend functions
+
+The repository contains these Base44 CLI function definitions:
 
 - `base44/functions/get-hrrr-status/entry.ts`
 - `base44/functions/get-hrrr-field/entry.ts`
+- `base44/functions/get-model-consensus/entry.ts`
 
-Link the repository to the Base44 app, then deploy the functions with the Base44 CLI (`npx base44 functions deploy get-hrrr-status get-hrrr-field`). The app's Base44 project must be linked in the CLI before deployment.
-
-Add these secrets in Base44's backend secrets/settings area:
+They use Base44's authenticated request context and read secrets server-side.
+Configure these Base44 secrets:
 
 - `HRRR_BRIDGE_URL` = `https://hrrrr.onrender.com`
-- `SKYCOMMAND_API_TOKEN` = the exact same secret value configured on Render
+- `SKYCOMMAND_API_TOKEN` = the private token matching Render
 
-Both functions use the Render service's required `X-API-Key` header.
-Do not use `Authorization: Bearer`; this service does not accept that header.
+Deploy the functions from a linked Base44 project with:
 
-The frontend should call the Base44 functions, never the Render service directly.
-That keeps the private token out of browser requests.
+```bash
+npx base44 functions deploy
+```
 
-## Example frontend calls
+Frontend calls should use the Base44 SDK function invocation, not call Render
+directly. Example function names are `get-hrrr-status`, `get-hrrr-field`, and
+`get-model-consensus`. The field function accepts `model`, `field`, `cycle`,
+`hour`, and `stride` query parameters. The consensus function accepts a JSON
+body with `field`, `latitude`, `longitude`, and model `runs`.
 
-Use the Base44 SDK's function invocation method in your app:
+## Multi-model consensus
 
-- `getHrrrStatus` to retrieve the latest available cycle and fields.
-- `getHrrrField` with query parameters `field`, `cycle`, `hour`, and `stride`.
+`POST /point-consensus` samples a selected field at a latitude/longitude from
+the model runs supplied by the caller. Example:
 
-The exact SDK invocation syntax depends on the Base44 project template. Keep the
-function names and parameter names consistent with the backend files.
+```json
+{
+  "field": "sbcape",
+  "latitude": 44.25,
+  "longitude": -85.7,
+  "runs": [
+    {"model": "hrrr", "cycle": "2026-12-03T00:00:00Z", "hour": 3},
+    {"model": "rap", "cycle": "2026-12-03T00:00:00Z", "hour": 3},
+    {"model": "rrfs", "cycle": "2026-12-03T00:00:00Z", "hour": 3}
+  ]
+}
+```
+
+The service returns each model's nearest gridpoint, valid time, and the median,
+mean, and spread only when the available samples share the same valid time.
+This is transparent model agreement guidance, not a skill-weighted forecast.
+
+## Important science/verification boundaries
+
+- HRRR, RAP, and RRFS are forecast models, not observed radar.
+- Keep official NWS watches/warnings separate from model-derived guidance.
+- The current consensus endpoint is not NADOCAST and does not produce calibrated
+  tornado, significant tornado, hail, or wind probabilities.
+- A true probability system requires archived model predictors, quality-controlled
+  storm reports/tornado tracks, event matching, independent training/validation,
+  probability calibration, reliability diagrams, and ongoing verification.
+- Do not publish experimental ingredient scores as percentages or official warnings.
+- The legacy HREF system was replaced as RRFS/REFS became operational; REFS
+  ensemble statistics are a separate next integration, not currently exposed here.
 
 ## Local development
 
@@ -75,16 +131,5 @@ $env:SKYCOMMAND_API_TOKEN = "your-private-random-secret"
 uvicorn app:app --host 0.0.0.0 --port 8000
 ```
 
-Test the public service root at `http://127.0.0.1:8000/`. The protected
-`/health` and `/field` routes require `X-API-Key`.
-
-## Next engineering work
-
-1. Verify HRRR inventory and a real field extraction against a current cycle.
-2. Add the remaining direct HRRR fields only after confirming their GRIB selectors.
-3. Derive profile-based fields (shear, SRH, lapse rates, LCL, etc.) from real
-   vertical profiles with unit tests.
-4. Add RAP and HREF as separate model providers.
-5. Build a trained, independently verified probability model before publishing
-   calibrated tornado, wind, or hail probabilities. Parameter thresholds alone
-   must not be labelled as NADOCAST probabilities.
+The public `/` and `/status` routes are liveness checks. `/health`, `/catalog`,
+`/field`, and `/point-consensus` require the API key.
