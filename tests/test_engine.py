@@ -305,3 +305,21 @@ def test_training_export_conflicts_are_removed_per_case():
     cleaned, conflicts = drop_conflicting_case_labels(frame, "tornado_event")
     assert conflicts == {"case-a"}
     assert set(cleaned["case_id"]) == {"case-b"}
+
+
+
+def test_sounding_hypercubes_merge_all_pressure_levels():
+    import numpy as np
+    import xarray as xr
+
+    first = xr.Dataset(
+        {"t": (("isobaricInPa", "latitude", "longitude"), np.array([[[290.0]], [[285.0]]]))},
+        coords={"isobaricInPa": [100000, 85000], "latitude": [40.0], "longitude": [-85.0]},
+    )
+    second = xr.Dataset(
+        {"t": (("isobaricInPa", "latitude", "longitude"), np.array([[[275.0]], [[260.0]]]))},
+        coords={"isobaricInPa": [70000, 50000], "latitude": [40.0], "longitude": [-85.0]},
+    )
+    merged = merge_pressure_hypercubes([first, second])
+    assert merged.sizes["isobaricInPa"] == 4
+    assert set(merged["isobaricInPa"].values.tolist()) == {100000, 85000, 70000, 50000}
