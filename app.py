@@ -415,6 +415,49 @@ def discover_latest_cycle(model: str):
     return None, {}, locals().get("last_error", "No recent model cycle found.")
 
 
+def discover_cycle_for_valid_time(model: str, field: str, target_time: datetime):
+    """Find the newest model cycle whose requested field/lead actually exists at target_time."""
+    if model not in MODEL_CONFIG:
+        return None, None, f"Unsupported model: {model}"
+    if field not in FIELD_SPECS:
+        return None, None, f"Unsupported field: {field}"
+    spec = FIELD_SPECS[field]
+    allowed_models = spec.get("models")
+    if allowed_models and model not in allowed_models:
+        return None, None, f"{field} is only available from {allowed_models}."
+
+    config = MODEL_CONFIG[model]
+    now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    interval = config["cycle_interval"]
+    latest = now.replace(hour=(now.hour // interval) * interval)
+    last_error = None
+
+    for back in range(config["search_hours"] + 1):
+        cycle = latest - timedelta(hours=back)
+        if cycle.hour % interval:
+            continue
+        delta_seconds = (target_time - cycle).total_seconds()
+        if delta_seconds < 0 or delta_seconds % 3600:
+            continue
+        hour = int(delta_seconds // 3600)
+        if not forecast_hour_is_supported(model, hour):
+            continue
+        try:
+            inventory = cached_inventory(
+                model,
+                cycle.isoformat(),
+                normalize_forecast_hour(model, hour),
+                spec["group"],
+            )
+            if field_is_present(inventory, field, model):
+                return cycle, hour, None
+        except Exception as exc:
+            last_error = str(exc)[:180]
+            continue
+
+    return None, None, last_error or "No recent model cycle contains this field at the requested valid time."
+
+
 def extract_grid(model: str, field: str, cycle: datetime, hour: int, stride: int):
     if model not in MODEL_CONFIG:
         raise HTTPException(400, f"Unsupported model. Choose from {list(MODEL_CONFIG)}.")
@@ -1587,23 +1630,12 @@ def forecast_consensus(
         raise HTTPException(400, "valid_time must be an exact UTC hour.")
     samples = []
     for model in request.models:
-        cycle, _inventories, error = discover_latest_cycle(model)
+        cycle, hour, error = discover_cycle_for_valid_time(model, request.field, target_time)
         if cycle is None:
             samples.append({
                 "model": model,
                 "available": False,
-                "reason": error or "No recent model cycle found.",
-            })
-            continue
-
-        hour = int((target_time - cycle).total_seconds() // 3600)
-        if target_time < cycle or not forecast_hour_is_supported(model, hour):
-            samples.append({
-                "model": model,
-                "available": False,
-                "cycle": cycle.isoformat().replace("+00:00", "Z"),
-                "forecast_hour": hour,
-                "reason": "No supported forecast hour from the latest available cycle matches this valid time.",
+                "reason": error or "No recent model cycle contains this field at the requested valid time.",
             })
             continue
 
