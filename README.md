@@ -20,7 +20,8 @@ Base44 backend-function proxies for calling it without exposing the API key.
 |---|---:|---|---:|
 | HRRR | 3 km | sfc / prs | up to 48 h |
 | RAP | 13 km | awp130pgrb | up to 21 h |
-| RRFS | 3 km | 2dfld / prslev | up to 84 h |
+| RRFS | 3 km | 2dfld / prslev | up to 84 h (cycle-dependent) |
+| REFS | 3 km | mean (ensemble mean) | up to 60 h |
 
 Actual product availability depends on the run and forecast hour. RRFS post-processed
 products are on 3-hour cycle intervals; the API checks the real GRIB inventory rather
@@ -120,8 +121,9 @@ This is transparent model agreement guidance, not a skill-weighted forecast.
   storm reports/tornado tracks, event matching, independent training/validation,
   probability calibration, reliability diagrams, and ongoing verification.
 - Do not publish experimental ingredient scores as percentages or official warnings.
-- The legacy HREF system was replaced as RRFS/REFS became operational; REFS
-  ensemble statistics are a separate next integration, not currently exposed here.
+- NOAA implemented RRFS and REFS as replacements for HREF and other legacy regional systems.
+- REFS ensemble-mean fields are now included as a fourth model source. Its dedicated
+  probability product is a separate layer from a calibrated tornado/hail/wind event model.
 
 ## Local development
 
