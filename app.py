@@ -734,7 +734,7 @@ def probability_status():
     return {
         "status": "not_trained",
         "operational": False,
-        "hazards": ["tornado", "significant_tornado", "severe_wind", "large_hail"],
+        "hazards": ["tornado", "significant_tornado", "severe_wind", "significant_wind", "severe_hail", "significant_hail"],
         "target_probability_display_range": [1, 90],
         "model_version": None,
         "calibration": "not_available",
@@ -747,7 +747,7 @@ def probability_status():
         "training_pipeline": "Case-grouped chronological research training with calibrated logistic baselines and Brier/log-loss/reliability outputs.",
         "required_before_activation": [
             "multi-season, time-matched archived model predictors across regions and forecast leads",
-            "quality-controlled positive event labels and independently verified non-event labels",
+            "reviewed NCEI/SPC positive event labels and independently verified non-event labels",
             "case-grouped chronological train/calibration/holdout splits with no neighboring-grid leakage",
             "comparison against climatology and official SPC outlook baselines",
             "reliability, Brier skill, discrimination, and regional/seasonal/lead-time verification",
