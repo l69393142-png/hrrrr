@@ -360,6 +360,10 @@ def extract_grid(model: str, field: str, cycle: datetime, hour: int, stride: int
     max_hour = MODEL_CONFIG[model]["max_forecast_hour"]
     if model in {"hrrr", "rrfs"} and cycle.hour not in {0, 6, 12, 18}:
         max_hour = 18
+    if model == "ifs" and cycle.hour not in {0, 12}:
+        raise HTTPException(400, "IFS operational runs are available at 00Z and 12Z.")
+    if model == "gfs" and cycle.hour not in {0, 6, 12, 18}:
+        raise HTTPException(400, "GFS cycles are available at 00Z, 06Z, 12Z and 18Z.")
     if hour < 0 or hour > max_hour:
         raise HTTPException(
             400,
@@ -372,11 +376,11 @@ def extract_grid(model: str, field: str, cycle: datetime, hour: int, stride: int
         raise HTTPException(400, f"{field} is only available from {allowed_models}.")
     hour = normalize_forecast_hour(model, hour)
     group = spec["group"]
-    pattern = spec["pattern"]
+    pattern = spec.get("model_patterns", {}).get(model, spec["pattern"])
     h = make_model(model, cycle, hour, group)
     messages = inventory_text(h)
 
-    if not field_is_present(messages, field):
+    if not field_is_present(messages, field, model):
         return {
             "available": False,
             "model": model,
@@ -657,14 +661,18 @@ def extract_point(model: str, field: str, cycle: datetime, hour: int, latitude: 
     max_hour = MODEL_CONFIG[model]["max_forecast_hour"]
     if model in {"hrrr", "rrfs"} and cycle.hour not in {0, 6, 12, 18}:
         max_hour = 18
+    if model == "ifs" and cycle.hour not in {0, 12}:
+        raise HTTPException(400, "IFS operational runs are available at 00Z and 12Z.")
+    if model == "gfs" and cycle.hour not in {0, 6, 12, 18}:
+        raise HTTPException(400, "GFS cycles are available at 00Z, 06Z, 12Z and 18Z.")
     if hour < 0 or hour > max_hour:
         raise HTTPException(400, f"{model.upper()} forecast hour must be 0-{max_hour} for this cycle.")
 
     group = spec["group"]
-    pattern = spec["pattern"]
+    pattern = spec.get("model_patterns", {}).get(model, spec["pattern"])
     h = make_model(model, cycle, hour, group)
     messages = inventory_text(h)
-    if not field_is_present(messages, field):
+    if not field_is_present(messages, field, model):
         return {
             "available": False,
             "model": model,
