@@ -14,14 +14,19 @@ from app import (
 )
 
 
-def test_all_four_models_are_configured():
-    assert set(MODEL_CONFIG) == {"hrrr", "rap", "rrfs", "refs"}
+def test_all_six_models_are_configured():
+    assert set(MODEL_CONFIG) == {"hrrr", "rap", "rrfs", "refs", "gfs", "ifs"}
     assert MODEL_CONFIG["rap"]["products"]["sfc"] == "awp130pgrb"
     assert MODEL_CONFIG["rrfs"]["products"]["sfc"] == "2dfld"
     assert MODEL_CONFIG["rrfs"]["products"]["prs"] == "prslev"
     assert MODEL_CONFIG["refs"]["products"]["sfc"] == "mean"
     assert MODEL_CONFIG["refs"]["products"]["prob"] == "prob"
     assert MODEL_CONFIG["refs"]["cycle_interval"] == 6
+    assert MODEL_CONFIG["gfs"]["products"]["sfc"] == "0p25"
+    assert MODEL_CONFIG["gfs"]["max_forecast_hour"] == 384
+    assert MODEL_CONFIG["ifs"]["products"]["sfc"] == "oper"
+    assert MODEL_CONFIG["ifs"]["cycle_interval"] == 12
+    assert MODEL_CONFIG["ifs"]["max_forecast_hour"] == 240
 
 
 def test_cycle_parser_normalizes_utc():
@@ -78,3 +83,18 @@ def test_refs_only_fields_do_not_appear_in_deterministic_models():
         )
     }
     assert "refs_prob_cape_gt2000" not in available_fields("hrrr", inventory)
+
+
+
+def test_ifs_uses_ecmwf_parameter_names():
+    assert field_is_present([":2t:sfc:g:0001:od:fc:oper"], "t2m", "ifs")
+    assert field_is_present([":2d:sfc:g:0001:od:fc:oper"], "td2m", "ifs")
+    assert field_is_present([":t:850:pl:g:0001:od:fc:oper"], "t850", "ifs")
+    assert field_is_present([":gh:500:pl:g:0001:od:fc:oper"], "hgt500", "ifs")
+
+
+def test_ifs_wind_requires_u_and_v_components():
+    only_u = [":10u:sfc:g:0001:od:fc:oper"]
+    both = [":10u:sfc:g:0001:od:fc:oper", ":10v:sfc:g:0001:od:fc:oper"]
+    assert field_is_present(only_u, "wind_sfc", "ifs") is False
+    assert field_is_present(both, "wind_sfc", "ifs") is True
