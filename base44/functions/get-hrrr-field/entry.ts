@@ -5,7 +5,7 @@ const FIELDS = new Set([
   "t2m", "td2m", "mslp", "t850", "td850", "rh700", "hgt500",
   "t700", "td700", "rh850", "rh500", "hgt700", "hgt300", "hgt250",
   "srh_0_1", "srh_0_3", "pwat", "gust", "maxuphl_2_5", "maxref_1km",
-  "snow_accum", "snow_depth", "vvel_700", "vvel_500", "freezing_level",
+  "vvel_700", "vvel_500", "freezing_level",
   "refs_prob_cape_gt1000", "refs_prob_cape_gt2000", "refs_prob_cape_gt3000",
   "refs_prob_cin_lt50", "refs_prob_srh03_gt200", "refs_prob_srh03_gt400",
   "refs_prob_uphl_gt75", "refs_prob_uphl_gt150", "refs_prob_refc_gt40",
