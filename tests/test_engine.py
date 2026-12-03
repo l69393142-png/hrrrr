@@ -17,6 +17,7 @@ from app import (
     extract_grid_for_valid_time,
     forecast_hour_is_supported,
     make_model,
+    merge_pressure_hypercubes,
     model_inventory,
     ncei_local_time_to_utc,
     ncei_timezone_offset,
