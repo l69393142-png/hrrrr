@@ -578,7 +578,7 @@ def root():
         "version": VERSION,
         "status": "online",
         "models": list(MODEL_CONFIG),
-        "endpoints": ["/status", "/model-status", "/health", "/catalog", "/field", "/point-consensus", "/forecast-consensus"],
+        "endpoints": ["/status", "/model-status", "/health", "/catalog", "/field", "/point-consensus", "/forecast-consensus", "/sounding"],
     }
 
 
@@ -816,6 +816,368 @@ def extract_point(model: str, field: str, cycle: datetime, hour: int, latitude: 
     }
 
 
+
+def _profile_variable(dataset, short_names, pressure_dim):
+    for name, variable in dataset.data_vars.items():
+        short_name = str(variable.attrs.get("GRIB_shortName", "")).lower()
+        if (
+            name.lower() in short_names or short_name in short_names
+        ) and pressure_dim in variable.dims:
+            return variable
+    return None
+
+
+def _profile_values(variable):
+    if variable is None:
+        return None
+    values = np.asarray(variable.values).squeeze()
+    return values if values.ndim == 1 else None
+
+
+def _quantity_value(value, target_unit):
+    try:
+        magnitude = np.asarray(value.to(target_unit).magnitude).squeeze()
+        if magnitude.size != 1:
+            return None
+        result = float(magnitude)
+        return result if np.isfinite(result) else None
+    except Exception:
+        return None
+
+
+def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, longitude: float):
+    if model not in MODEL_CONFIG:
+        raise HTTPException(400, f"Unsupported model: {model}.")
+    hour = normalize_forecast_hour(model, hour)
+    if not forecast_hour_is_supported(model, hour):
+        raise HTTPException(400, f"{model.upper()} forecast hour {hour} is not an available output step.")
+
+    max_hour = MODEL_CONFIG[model]["max_forecast_hour"]
+    if model in {"hrrr", "rrfs"} and cycle.hour not in {0, 6, 12, 18}:
+        max_hour = 18
+    if model == "ifs" and cycle.hour not in {0, 12}:
+        raise HTTPException(400, "IFS operational runs are available at 00Z and 12Z.")
+    if model == "gfs" and cycle.hour not in {0, 6, 12, 18}:
+        raise HTTPException(400, "GFS cycles are available at 00Z, 06Z, 12Z and 18Z.")
+    if hour < 0 or hour > max_hour:
+        raise HTTPException(400, f"{model.upper()} forecast hour must be 0-{max_hour} for this cycle.")
+
+    h = make_model(model, cycle, hour, "prs")
+    selector = r":(t|d|u|v|gh):" if model == "ifs" else r":(TMP|DPT|UGRD|VGRD|HGT):"
+    decoded = h.xarray(selector)
+    if isinstance(decoded, (list, tuple)):
+        datasets = [
+            item for item in decoded
+            if item is not None and hasattr(item, "data_vars") and item.data_vars
+        ]
+        if not datasets:
+            raise RuntimeError("No pressure-level GRIB datasets decoded for this sounding.")
+        ds = xr.merge(
+            datasets,
+            compat="override",
+            join="outer",
+            combine_attrs="drop_conflicts",
+        )
+    else:
+        ds = decoded
+
+    if ds is None or not ds.data_vars:
+        raise RuntimeError("No pressure-level fields decoded for this sounding.")
+
+    pressure_name = next(
+        (
+            name for name in ds.coords
+            if "isobaric" in name.lower() or name.lower() == "pressure"
+        ),
+        None,
+    )
+    if pressure_name is None:
+        raise RuntimeError("The decoded profile has no pressure-level coordinate.")
+
+    picked = ds.herbie.pick_points(
+        pd.DataFrame({"latitude": [latitude], "longitude": [longitude]}),
+        method="nearest",
+    )
+    pressure = np.asarray(picked[pressure_name].values).squeeze()
+    pressure_units = str(picked[pressure_name].attrs.get("units", "")).lower()
+    if "pa" in pressure_units and "hpa" not in pressure_units:
+        pressure = pressure / 100.0
+
+    temperature_var = _profile_variable(ds, {"t", "tmp"}, pressure_name)
+    dewpoint_var = _profile_variable(ds, {"d", "dpt", "td"}, pressure_name)
+    u_var = _profile_variable(ds, {"u", "ugrd"}, pressure_name)
+    v_var = _profile_variable(ds, {"v", "vgrd"}, pressure_name)
+    height_var = _profile_variable(ds, {"gh", "hgt"}, pressure_name)
+
+    def picked_values(variable):
+        if variable is None:
+            return None
+        return _profile_values(picked[variable.name])
+
+    temperature = picked_values(temperature_var)
+    dewpoint = picked_values(dewpoint_var)
+    u_wind = picked_values(u_var)
+    v_wind = picked_values(v_var)
+    height = picked_values(height_var)
+
+    if temperature is None or dewpoint is None:
+        raise RuntimeError("Temperature and dewpoint pressure-level profiles are required.")
+    if not (len(pressure) == len(temperature) == len(dewpoint)):
+        raise RuntimeError("Pressure, temperature, and dewpoint profile lengths do not match.")
+
+    temp_units = str(temperature_var.attrs.get("units", "K")).lower()
+    dew_units = str(dewpoint_var.attrs.get("units", "K")).lower()
+    if temp_units in {"k", "kelvin"}:
+        temperature = temperature - 273.15
+    if dew_units in {"k", "kelvin"}:
+        dewpoint = dewpoint - 273.15
+
+    order = np.argsort(pressure)[::-1]
+    pressure = pressure[order]
+    temperature = temperature[order]
+    dewpoint = dewpoint[order]
+    if u_wind is not None:
+        u_wind = u_wind[order]
+    if v_wind is not None:
+        v_wind = v_wind[order]
+    if height is not None:
+        height = height[order]
+
+    unique = np.concatenate(([True], np.diff(pressure) < 0))
+    pressure = pressure[unique]
+    temperature = temperature[unique]
+    dewpoint = dewpoint[unique]
+    if u_wind is not None:
+        u_wind = u_wind[unique]
+    if v_wind is not None:
+        v_wind = v_wind[unique]
+    if height is not None:
+        height = height[unique]
+
+    valid = (
+        np.isfinite(pressure)
+        & np.isfinite(temperature)
+        & np.isfinite(dewpoint)
+        & (pressure > 0)
+    )
+    pressure = pressure[valid]
+    temperature = temperature[valid]
+    dewpoint = dewpoint[valid]
+    if u_wind is not None:
+        u_wind = u_wind[valid]
+    if v_wind is not None:
+        v_wind = v_wind[valid]
+    if height is not None:
+        height = height[valid]
+
+    if len(pressure) < 5:
+        raise RuntimeError("Fewer than five valid pressure levels are available.")
+
+    height_source = "model geopotential height"
+    if height is not None and len(height) == len(pressure):
+        height_units = str(height_var.attrs.get("units", "")).lower()
+        if "m**2" in height_units or "m^2" in height_units or "m2" in height_units:
+            height = height / 9.80665
+    else:
+        height = np.asarray(
+            mpcalc.pressure_to_height_std(pressure * units.hPa).to("m").magnitude
+        )
+        height_source = "standard-atmosphere pressure-height estimate"
+
+    height = height - float(height[0])
+    p_q = pressure * units.hPa
+    t_q = temperature * units.degC
+    td_q = dewpoint * units.degC
+    z_q = height * units.m
+
+    diagnostics = {}
+    errors = {}
+
+    def store_quantity(name, quantity, unit):
+        diagnostics[name] = _quantity_value(quantity, unit)
+
+    try:
+        sbcape, sbcin = mpcalc.surface_based_cape_cin(p_q, t_q, td_q)
+        store_quantity("lowest_level_cape_jkg", sbcape, "J/kg")
+        store_quantity("lowest_level_cin_jkg", sbcin, "J/kg")
+        mlcape, mlcin = mpcalc.mixed_layer_cape_cin(p_q, t_q, td_q, depth=100 * units.hPa)
+        store_quantity("mlcape_jkg", mlcape, "J/kg")
+        store_quantity("mlcin_jkg", mlcin, "J/kg")
+        mucape, mucin = mpcalc.most_unstable_cape_cin(p_q, t_q, td_q, depth=300 * units.hPa)
+        store_quantity("mucape_jkg", mucape, "J/kg")
+        store_quantity("mucin_jkg", mucin, "J/kg")
+    except Exception as exc:
+        errors["cape"] = str(exc)[:180]
+        sbcape = mlcape = mucape = None
+
+    try:
+        lcl_pressure, lcl_temperature = mpcalc.lcl(p_q[0], t_q[0], td_q[0])
+        store_quantity("lcl_pressure_hpa", lcl_pressure, "hPa")
+        store_quantity("lcl_temperature_c", lcl_temperature, "degC")
+        lcl_h = float(np.interp(
+            np.log(float(lcl_pressure.to("hPa").magnitude)),
+            np.log(pressure[::-1]),
+            height[::-1],
+        ))
+        diagnostics["lcl_height_agl_m"] = lcl_h
+    except Exception as exc:
+        errors["lcl"] = str(exc)[:180]
+        lcl_h = None
+
+    try:
+        lfc_pressure, lfc_temperature = mpcalc.lfc(p_q, t_q, td_q)
+        store_quantity("lfc_pressure_hpa", lfc_pressure, "hPa")
+        store_quantity("lfc_temperature_c", lfc_temperature, "degC")
+        diagnostics["lfc_height_agl_m"] = float(np.interp(
+            np.log(float(lfc_pressure.to("hPa").magnitude)),
+            np.log(pressure[::-1]),
+            height[::-1],
+        ))
+    except Exception as exc:
+        errors["lfc"] = str(exc)[:180]
+
+    try:
+        el_pressure, el_temperature = mpcalc.el(p_q, t_q, td_q)
+        store_quantity("el_pressure_hpa", el_pressure, "hPa")
+        store_quantity("el_temperature_c", el_temperature, "degC")
+        diagnostics["el_height_agl_m"] = float(np.interp(
+            np.log(float(el_pressure.to("hPa").magnitude)),
+            np.log(pressure[::-1]),
+            height[::-1],
+        ))
+    except Exception as exc:
+        errors["el"] = str(exc)[:180]
+
+    if u_wind is not None and v_wind is not None and len(u_wind) == len(pressure) and len(v_wind) == len(pressure):
+        wind_valid = np.isfinite(u_wind) & np.isfinite(v_wind)
+        if wind_valid.sum() >= 5:
+            p_w = pressure[wind_valid] * units.hPa
+            u_q = u_wind[wind_valid] * units("m/s")
+            v_q = v_wind[wind_valid] * units("m/s")
+            z_w = height[wind_valid] * units.m
+            for depth_km in (1, 3, 6):
+                try:
+                    du, dv = mpcalc.bulk_shear(p_w, u_q, v_q, height=z_w, depth=depth_km * units.km)
+                    diagnostics[f"bulk_shear_0_{depth_km}km_ms"] = _quantity_value(
+                        mpcalc.wind_speed(du, dv), "m/s"
+                    )
+                except Exception as exc:
+                    errors[f"bulk_shear_0_{depth_km}km"] = str(exc)[:180]
+
+            try:
+                right_motion, left_motion, mean_motion = mpcalc.bunkers_storm_motion(
+                    p_w, u_q, v_q, z_w
+                )
+                diagnostics["bunkers_right_u_ms"] = _quantity_value(right_motion[0], "m/s")
+                diagnostics["bunkers_right_v_ms"] = _quantity_value(right_motion[1], "m/s")
+                for depth_km in (1, 3):
+                    try:
+                        positive, negative, total = mpcalc.storm_relative_helicity(
+                            z_w, u_q, v_q, depth=depth_km * units.km,
+                            storm_u=right_motion[0], storm_v=right_motion[1],
+                        )
+                        diagnostics[f"srh_0_{depth_km}km_m2s2"] = _quantity_value(
+                            total, "m^2/s^2"
+                        )
+                    except Exception as exc:
+                        errors[f"srh_0_{depth_km}km"] = str(exc)[:180]
+            except Exception as exc:
+                errors["bunkers_motion"] = str(exc)[:180]
+
+            if sbcape is not None and lcl_h is not None:
+                try:
+                    shear6 = mpcalc.wind_speed(
+                        *mpcalc.bulk_shear(p_w, u_q, v_q, height=z_w, depth=6 * units.km)
+                    )
+                    srh1 = diagnostics.get("srh_0_1km_m2s2")
+                    if srh1 is not None:
+                        stp = mpcalc.significant_tornado(
+                            sbcape, lcl_h * units.m,
+                            srh1 * units("m^2/s^2"), shear6,
+                        )
+                        store_quantity("stp_fixed_layer_index", stp, "dimensionless")
+                        diagnostics["ehi_0_1_index"] = (
+                            _quantity_value(sbcape, "J/kg") * srh1 / 160000.0
+                        )
+                except Exception as exc:
+                    errors["stp_ehi"] = str(exc)[:180]
+
+    def level_value(target_hpa):
+        index = int(np.argmin(np.abs(pressure - target_hpa)))
+        if abs(pressure[index] - target_hpa) > 20:
+            return None
+        return float(temperature[index]), float(height[index])
+
+    level700 = level_value(700)
+    level500 = level_value(500)
+    level850 = level_value(850)
+    if level700 and level500 and level500[1] > level700[1]:
+        lapse = (level700[0] - level500[0]) / ((level500[1] - level700[1]) / 1000.0)
+        diagnostics["lapse_rate_700_500_c_km"] = float(lapse)
+        diagnostics["eml_like_steep_midlevel_lapse_rate"] = bool(lapse >= 7.5)
+    if level850 and level500 and level500[1] > level850[1]:
+        diagnostics["lapse_rate_850_500_c_km"] = float(
+            (level850[0] - level500[0]) / ((level500[1] - level850[1]) / 1000.0)
+        )
+
+    freezing = np.where((temperature[:-1] >= 0) & (temperature[1:] < 0))[0]
+    freezing_level = None
+    if len(freezing):
+        idx = int(freezing[0])
+        fraction = temperature[idx] / (temperature[idx] - temperature[idx + 1])
+        freezing_level = {
+            "pressure_hpa": float(pressure[idx] + fraction * (pressure[idx + 1] - pressure[idx])),
+            "height_agl_m": float(height[idx] + fraction * (height[idx + 1] - height[idx])),
+        }
+
+    surface = {}
+    for field, key in (("t2m", "temperature_2m_c"), ("td2m", "dewpoint_2m_c")):
+        try:
+            value = extract_point(model, field, cycle, hour, latitude, longitude)
+            if value.get("available"):
+                numeric = float(value["value"])
+                if str(value.get("units", "")).lower() in {"k", "kelvin"}:
+                    numeric -= 273.15
+                surface[key] = numeric
+        except Exception as exc:
+            surface[key] = None
+            errors[field] = str(exc)[:180]
+
+    profile = []
+    for index in range(len(pressure)):
+        profile.append({
+            "pressure_hpa": float(pressure[index]),
+            "temperature_c": float(temperature[index]),
+            "dewpoint_c": float(dewpoint[index]),
+            "u_wind_ms": None if u_wind is None or not np.isfinite(u_wind[index]) else float(u_wind[index]),
+            "v_wind_ms": None if v_wind is None or not np.isfinite(v_wind[index]) else float(v_wind[index]),
+            "height_agl_m": float(height[index]),
+        })
+
+    return {
+        "available": True,
+        "model": model,
+        "cycle": cycle.isoformat().replace("+00:00", "Z"),
+        "forecast_hour": hour,
+        "valid_time": (cycle + timedelta(hours=hour)).isoformat().replace("+00:00", "Z"),
+        "location": {
+            "requested_latitude": latitude,
+            "requested_longitude": longitude,
+            "grid_latitude": float(np.asarray(picked["latitude"].values).squeeze()),
+            "grid_longitude": float(np.asarray(picked["longitude"].values).squeeze()),
+            "grid_distance_km": float(np.asarray(picked["point_grid_distance"].values).squeeze()),
+        },
+        "profile": profile,
+        "surface_2m": surface,
+        "diagnostics": diagnostics,
+        "diagnostic_errors": errors,
+        "height_source": height_source,
+        "parcel_reference": "Lowest available pressure level; not terrain-corrected to the model surface.",
+        "eml_note": "The EML-like flag is a steep 700-500 hPa lapse-rate signal, not a full elevated-mixed-layer classification.",
+        "probability_note": "CAPE, shear, SRH, EHI, and STP are environmental diagnostics/indices, not calibrated tornado or severe-weather probabilities.",
+    }
+
+
 class ModelRun(BaseModel):
     model: Literal["hrrr", "rap", "rrfs", "refs", "gfs", "ifs"]
     cycle: str
@@ -827,6 +1189,14 @@ class ConsensusRequest(BaseModel):
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
     runs: list[ModelRun] = Field(min_length=1, max_length=6)
+
+
+class SoundingRequest(BaseModel):
+    model: Literal["hrrr", "rap", "rrfs", "refs", "gfs", "ifs"]
+    cycle: str
+    hour: int = Field(ge=0, le=384)
+    latitude: float = Field(ge=-90, le=90)
+    longitude: float = Field(ge=-180, le=180)
 
 
 class ForecastConsensusRequest(BaseModel):
@@ -853,6 +1223,22 @@ def forecast_hour_is_supported(model: str, hour: int) -> bool:
     if model == "ifs":
         return hour % 3 == 0 if hour <= 144 else hour % 6 == 0
     return True
+
+
+@app.post("/sounding")
+def sounding(
+    request: SoundingRequest,
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+):
+    authorize(x_api_key)
+    cycle = parse_cycle(request.cycle)
+    return extract_sounding(
+        request.model,
+        cycle,
+        request.hour,
+        request.latitude,
+        request.longitude,
+    )
 
 
 @app.post("/forecast-consensus")
