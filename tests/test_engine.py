@@ -245,3 +245,26 @@ def test_ncei_local_standard_time_is_converted_to_utc():
 
 def test_ncei_missing_timezone_is_not_guessed():
     assert ncei_local_time_to_utc("12/01/2025 18:00:00", "") is None
+
+
+
+def test_eml_detector_returns_layer_base_top_and_depth():
+    result = detect_eml_layer(
+        [850, 700, 600, 500, 400],
+        [25, 10, 0, -15, -30],
+        [1000, 2500, 3700, 5100, 6500],
+    )
+    assert result is not None
+    assert result["base_pressure_hpa"] == 700
+    assert result["top_pressure_hpa"] == 400
+    assert result["depth_km"] == 4.0
+    assert result["mean_lapse_rate_c_km"] >= 7.5
+
+
+def test_eml_detector_does_not_flag_shallow_or_weak_layer():
+    result = detect_eml_layer(
+        [850, 700, 600, 500, 400],
+        [20, 12, 5, -3, -12],
+        [1000, 2500, 3700, 5100, 6500],
+    )
+    assert result is None
