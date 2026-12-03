@@ -184,6 +184,10 @@ FIELD_SPECS = {
         "group": "prob", "models": ["refs"],
         "pattern": r":CAPE:90-0 mb above ground:\d+ hour fcst:prob >3000:prob fcst 0/14:"
     },
+    "refs_prob_cape_gt3000": {
+        "group": "prob", "models": ["refs"],
+        "pattern": r":CAPE:90-0 mb above ground:\d+ hour fcst:prob >3000:prob fcst 0/14:"
+    },
     "refs_prob_cin_lt50": {
         "group": "prob", "models": ["refs"],
         "pattern": r":CIN:90-0 mb above ground:\d+ hour fcst:prob <-50:prob fcst 0/14:"
@@ -191,6 +195,10 @@ FIELD_SPECS = {
     "refs_prob_srh03_gt200": {
         "group": "prob", "models": ["refs"],
         "pattern": r":HLCY:3000-0 m above ground:\d+ hour fcst:prob >200:prob fcst 0/14:"
+    },
+    "refs_prob_srh03_gt400": {
+        "group": "prob", "models": ["refs"],
+        "pattern": r":HLCY:3000-0 m above ground:\d+ hour fcst:prob >400:prob fcst 0/14:"
     },
     "refs_prob_srh03_gt400": {
         "group": "prob", "models": ["refs"],
@@ -204,6 +212,10 @@ FIELD_SPECS = {
         "group": "prob", "models": ["refs"],
         "pattern": r":MXUPHL:5000-2000 m above ground:\d+ hour fcst:prob >150:prob fcst 0/14:"
     },
+    "refs_prob_uphl_gt150": {
+        "group": "prob", "models": ["refs"],
+        "pattern": r":MXUPHL:5000-2000 m above ground:\d+ hour fcst:prob >150:prob fcst 0/14:"
+    },
     "refs_prob_refc_gt40": {
         "group": "prob", "models": ["refs"],
         "pattern": r":REFC:entire atmosphere \(considered as a single layer\):\d+ hour fcst:prob >40:prob fcst 0/14:"
@@ -212,9 +224,21 @@ FIELD_SPECS = {
         "group": "prob", "models": ["refs"],
         "pattern": r":REFC:entire atmosphere \(considered as a single layer\):\d+ hour fcst:prob >50:prob fcst 0/14:"
     },
+    "refs_prob_refc_gt50": {
+        "group": "prob", "models": ["refs"],
+        "pattern": r":REFC:entire atmosphere \(considered as a single layer\):\d+ hour fcst:prob >50:prob fcst 0/14:"
+    },
     "refs_prob_wind10_gt20_6": {
         "group": "prob", "models": ["refs"],
         "pattern": r":WIND:10 m above ground:\d+ hour fcst:prob >20.6:prob fcst 0/14:"
+    },
+    "refs_prob_wind10_gt25_7": {
+        "group": "prob", "models": ["refs"],
+        "pattern": r":WIND:10 m above ground:\d+ hour fcst:prob >25.7:prob fcst 0/14:"
+    },
+    "refs_prob_wind10_gt30_9": {
+        "group": "prob", "models": ["refs"],
+        "pattern": r":WIND:10 m above ground:\d+ hour fcst:prob >30.9:prob fcst 0/14:"
     },
     "refs_prob_wind10_gt25_7": {
         "group": "prob", "models": ["refs"],
