@@ -42,8 +42,19 @@ FEATURES = [
     "bulk_shear_0_3km_ms",
     "bulk_shear_0_6km_ms",
     "lcl_height_agl_m",
+    "lcl_pressure_hpa",
     "lfc_height_agl_m",
+    "lfc_pressure_hpa",
     "el_height_agl_m",
+    "el_pressure_hpa",
+    "eml_like_steep_midlevel_lapse_rate",
+    "eml_base_pressure_hpa",
+    "eml_top_pressure_hpa",
+    "eml_depth_km",
+    "eml_mean_lapse_rate_c_km",
+    "temperature_2m_c",
+    "dewpoint_2m_c",
+    "freezing_level_height_agl_m",
     "lapse_rate_700_500_c_km",
     "lapse_rate_850_500_c_km",
     "dcape_jkg",
@@ -57,6 +68,12 @@ FEATURES = [
     "total_totals_index_c",
     "forecast_hour",
     "model_agreement",
+    "model_hrrr",
+    "model_rap",
+    "model_rrfs",
+    "model_refs",
+    "model_gfs",
+    "model_ifs",
     "refs_prob_cape_gt1000",
     "refs_prob_cape_gt2000",
     "refs_prob_cape_gt3000",
@@ -136,7 +153,13 @@ def main():
     args = parser.parse_args()
 
     frame = pd.read_csv(args.input)
-    required = {"case_id", "label_quality", "valid_time", *FEATURES, *TARGETS.values()}
+    if "model" not in frame.columns:
+        raise SystemExit("Training CSV must include the model ID for each archived row.")
+    model_ids = ("hrrr", "rap", "rrfs", "refs", "gfs", "ifs")
+    model_values = frame["model"].astype("string").str.lower()
+    for model_id in model_ids:
+        frame[f"model_{model_id}"] = model_values.eq(model_id).astype(float)
+    required = {"case_id", "label_quality", "valid_time", "model", *FEATURES, *TARGETS.values()}
     missing = sorted(required - set(frame.columns))
     if missing:
         raise SystemExit("Missing required columns: " + ", ".join(missing))
