@@ -902,7 +902,7 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
         raise HTTPException(400, f"{model.upper()} forecast hour must be 0-{max_hour} for this cycle.")
 
     h = make_model(model, cycle, hour, "prs")
-    selector = r":(t|d|u|v|gh):" if model == "ifs" else r":(TMP|DPT|UGRD|VGRD|HGT):"
+    selector = r":(t|d|u|v|gh|r):" if model == "ifs" else r":(TMP|DPT|UGRD|VGRD|HGT|RH):"
     decoded = h.xarray(selector)
 
     def has_pressure_levels(dataset):
@@ -979,6 +979,9 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
     dewpoint_var = _profile_variable(
         picked, {"d", "dpt", "td", "dewpoint", "dew_point_temperature"}, pressure_name, {168}
     )
+    relative_humidity_var = _profile_variable(
+        picked, {"r", "rh", "relative_humidity"}, pressure_name, {157}
+    )
     u_var = _profile_variable(picked, {"u", "ugrd", "eastward_wind"}, pressure_name, {131})
     v_var = _profile_variable(picked, {"v", "vgrd", "northward_wind"}, pressure_name, {132})
     height_var = _profile_variable(picked, {"gh", "hgt", "z", "geopotential"}, pressure_name, {156})
@@ -990,11 +993,12 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
 
     temperature = picked_values(temperature_var)
     dewpoint = picked_values(dewpoint_var)
+    relative_humidity = picked_values(relative_humidity_var)
     u_wind = picked_values(u_var)
     v_wind = picked_values(v_var)
     height = picked_values(height_var)
 
-    if temperature is None or dewpoint is None:
+    if temperature is None or (dewpoint is None and relative_humidity is None):
         available = {
             name: {
                 "short_name": variable.attrs.get("GRIB_shortName"),
@@ -1006,7 +1010,7 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
             for name, variable in picked.data_vars.items()
         }
         raise RuntimeError(
-            "Temperature and dewpoint pressure-level profiles are required. "
+            "Temperature plus dewpoint or relative humidity pressure-level profiles are required. "
             f"Decoded variables: {available}"
         )
     if not (len(pressure) == len(temperature) == len(dewpoint)):
@@ -1021,11 +1025,28 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
         height = None
 
     temp_units = str(temperature_var.attrs.get("units", "K")).lower()
-    dew_units = str(dewpoint_var.attrs.get("units", "K")).lower()
     if temp_units in {"k", "kelvin"}:
         temperature = temperature - 273.15
-    if dew_units in {"k", "kelvin"}:
-        dewpoint = dewpoint - 273.15
+
+    if dewpoint is not None:
+        dew_units = str(dewpoint_var.attrs.get("units", "K")).lower()
+        if dew_units in {"k", "kelvin"}:
+            dewpoint = dewpoint - 273.15
+        dewpoint_source = "model pressure-level dewpoint"
+    else:
+        rh_units = str(relative_humidity_var.attrs.get("units", "%")).lower()
+        if rh_units in {"%", "percent", "percentage"} or (
+            np.isfinite(relative_humidity).any() and np.nanmax(relative_humidity) > 1.5
+        ):
+            relative_humidity = relative_humidity / 100.0
+        relative_humidity = np.clip(relative_humidity, 1.0e-4, 1.0)
+        dewpoint = np.asarray(
+            mpcalc.dewpoint_from_relative_humidity(
+                temperature * units.degC,
+                relative_humidity * units.dimensionless,
+            ).to("degC").magnitude
+        )
+        dewpoint_source = "derived from model pressure-level relative humidity"
 
     order = np.argsort(pressure)[::-1]
     pressure = pressure[order]
@@ -1305,6 +1326,7 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
         "diagnostics": diagnostics,
         "diagnostic_errors": errors,
         "height_source": height_source,
+        "dewpoint_source": dewpoint_source,
         "parcel_reference": "Lowest available pressure level; not terrain-corrected to the model surface.",
         "eml_note": "The EML-like flag is a steep 700-500 hPa lapse-rate signal, not a full elevated-mixed-layer classification.",
         "probability_note": "CAPE, shear, SRH, EHI, and STP are environmental diagnostics/indices, not calibrated tornado or severe-weather probabilities.",
