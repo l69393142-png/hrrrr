@@ -1021,6 +1021,35 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
         sbcape = mlcape = mucape = None
 
     try:
+        dcape_result = mpcalc.downdraft_cape(p_q, t_q, td_q)
+        store_quantity("dcape_jkg", dcape_result[0], "J/kg")
+    except Exception as exc:
+        errors["dcape"] = str(exc)[:180]
+
+    try:
+        parcel_profile = mpcalc.parcel_profile(p_q, t_q[0], td_q[0])
+        lifted_index = mpcalc.lifted_index(p_q, t_q, parcel_profile)
+        store_quantity("lifted_index_c", lifted_index, "delta_degC")
+    except Exception as exc:
+        errors["lifted_index"] = str(exc)[:180]
+
+    for diagnostic_name, diagnostic_function, target_unit in (
+        ("k_index_c", mpcalc.k_index, "degC"),
+        ("total_totals_index_c", mpcalc.total_totals_index, "delta_degC"),
+        ("showalter_index_c", mpcalc.showalter_index, "delta_degC"),
+    ):
+        try:
+            store_quantity(diagnostic_name, diagnostic_function(p_q, t_q, td_q), target_unit)
+        except Exception as exc:
+            errors[diagnostic_name] = str(exc)[:180]
+
+    try:
+        precipitable_water = mpcalc.precipitable_water(p_q, td_q)
+        store_quantity("precipitable_water_mm", precipitable_water, "mm")
+    except Exception as exc:
+        errors["precipitable_water"] = str(exc)[:180]
+
+    try:
         lcl_pressure, lcl_temperature = mpcalc.lcl(p_q[0], t_q[0], td_q[0])
         store_quantity("lcl_pressure_hpa", lcl_pressure, "hPa")
         store_quantity("lcl_temperature_c", lcl_temperature, "degC")
@@ -1101,14 +1130,25 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
                     )
                     srh1 = diagnostics.get("srh_0_1km_m2s2")
                     if srh1 is not None:
+                        diagnostics["ehi_0_1_index"] = (
+                            _quantity_value(sbcape, "J/kg") * srh1 / 160000.0
+                        )
+                        srh3 = diagnostics.get("srh_0_3km_m2s2")
+                        if srh3 is not None:
+                            diagnostics["ehi_0_3_index"] = (
+                                _quantity_value(sbcape, "J/kg") * srh3 / 160000.0
+                            )
+                            if mucape is not None:
+                                diagnostics["scp_fixed_layer_proxy_index"] = (
+                                    _quantity_value(mucape, "J/kg") / 1000.0
+                                    * (srh3 / 50.0)
+                                    * (_quantity_value(shear6, "m/s") / 20.0)
+                                )
                         stp = mpcalc.significant_tornado(
                             sbcape, lcl_h * units.m,
                             srh1 * units("m^2/s^2"), shear6,
                         )
                         store_quantity("stp_fixed_layer_index", stp, "dimensionless")
-                        diagnostics["ehi_0_1_index"] = (
-                            _quantity_value(sbcape, "J/kg") * srh1 / 160000.0
-                        )
                 except Exception as exc:
                     errors["stp_ehi"] = str(exc)[:180]
 
