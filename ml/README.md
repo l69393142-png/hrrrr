@@ -20,10 +20,13 @@ The CSV must include:
 - Binary event labels: `tornado_event`, `significant_tornado_event`,
   `severe_wind_event`, `severe_hail_event`
 
-Predictors include CAPE/CIN, SRH, bulk shear, LCL, lapse rates, DCAPE,
-precipitable water, forecast hour, and a model-agreement feature. Every feature
-must be computed from real model data and must use only information available
-at the forecast issuance time.
+Predictors include native model CAPE/CIN, lowest-model-level parcel diagnostics,
+ML/MU CAPE/CIN, 0–1/0–3 km SRH, 0–1/0–3/0–6 km bulk shear, LCL/LFC/EL heights,
+700–500 and 850–500 hPa lapse rates, DCAPE, precipitable water, EHI, fixed-layer
+STP, an explicitly labeled fixed-layer SCP proxy, stability indices, REFS
+environmental threshold probabilities, forecast hour, and model agreement.
+Every feature must be computed from real model data and must use only information
+available at the forecast issuance time.
 
 Labels should be created from quality-controlled SPC/NCEI reports and tornado
 tracks using documented space/time matching rules. Deduplicate reports, account
