@@ -10,6 +10,7 @@ from app import (
     MODEL_CONFIG,
     detect_eml_layer,
     available_fields,
+    cached_inventory,
     field_is_present,
     extract_grid_for_valid_time,
     forecast_hour_is_supported,
@@ -271,3 +272,21 @@ def test_eml_detector_does_not_flag_shallow_or_weak_layer():
         [1000, 2500, 3700, 5100, 6500],
     )
     assert result is None
+
+
+
+def test_inventory_is_not_live_until_grib_file_is_published(monkeypatch):
+    import pandas as pd
+
+    class InventoryOnlyHerbie:
+        grib = None
+
+        def inventory(self):
+            return pd.DataFrame({"search_this": [":TMP:2 m above ground:"]})
+
+    monkeypatch.setattr("app.make_model", lambda *args, **kwargs: InventoryOnlyHerbie())
+    cached_inventory.cache_clear()
+    try:
+        assert cached_inventory("rrfs", "2026-12-03T03:00:00+00:00", 0, "sfc") == ()
+    finally:
+        cached_inventory.cache_clear()
