@@ -42,8 +42,16 @@ MODEL_CONFIG = {
         "herbie_model": "rrfs",
         "products": {"sfc": "2dfld", "prs": "prslev"},
         "cycle_interval": 3,
-        "search_hours": 30,
+        "search_hours": 18,
         "max_forecast_hour": 84,
+        "resolution_km": 3,
+    },
+    "refs": {
+        "herbie_model": "refs",
+        "products": {"sfc": "mean", "prs": "mean"},
+        "cycle_interval": 6,
+        "search_hours": 24,
+        "max_forecast_hour": 60,
         "resolution_km": 3,
     },
 }
@@ -138,13 +146,16 @@ def field_is_present(messages, field: str) -> bool:
 
 def model_inventory(model: str, cycle: datetime, hour: int = 0):
     groups = {}
-    for group in set(MODEL_CONFIG[model]["products"]):
-        groups[group] = cached_inventory(
-            model,
-            cycle.isoformat(),
-            hour,
-            group,
-        )
+    by_product = {}
+    for group, product in MODEL_CONFIG[model]["products"].items():
+        if product not in by_product:
+            by_product[product] = cached_inventory(
+                model,
+                cycle.isoformat(),
+                hour,
+                group,
+            )
+        groups[group] = by_product[product]
     return groups
 
 
@@ -185,10 +196,13 @@ def extract_grid(model: str, field: str, cycle: datetime, hour: int, stride: int
             400,
             f"Unsupported field. Supported fields: {list(FIELD_SPECS)}",
         )
-    if hour < 0 or hour > MODEL_CONFIG[model]["max_forecast_hour"]:
+    max_hour = MODEL_CONFIG[model]["max_forecast_hour"]
+    if model in {"hrrr", "rrfs"} and cycle.hour not in {0, 6, 12, 18}:
+        max_hour = 18
+    if hour < 0 or hour > max_hour:
         raise HTTPException(
             400,
-            f"{model.upper()} forecast hour must be 0-{MODEL_CONFIG[model]['max_forecast_hour']}.",
+            f"{model.upper()} forecast hour must be 0-{max_hour} for this cycle.",
         )
 
     group = FIELD_SPECS[field]["group"]
@@ -445,7 +459,7 @@ def get_field(
 
 
 class ModelRun(BaseModel):
-    model: Literal["hrrr", "rap", "rrfs"]
+    model: Literal["hrrr", "rap", "rrfs", "refs"]
     cycle: str
     hour: int = Field(ge=0, le=84)
 
@@ -454,7 +468,7 @@ class ConsensusRequest(BaseModel):
     field: str
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
-    runs: list[ModelRun] = Field(min_length=1, max_length=3)
+    runs: list[ModelRun] = Field(min_length=1, max_length=4)
 
 
 @app.post("/point-consensus")
