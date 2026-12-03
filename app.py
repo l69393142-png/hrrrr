@@ -1146,6 +1146,11 @@ def extract_sounding(model: str, cycle: datetime, hour: int, latitude: float, lo
     errors = {}
     if surface_pressure_error:
         errors["surface_pressure"] = surface_pressure_error
+    errors["profile_debug"] = (
+        f"surface_pressure_hpa={surface_pressure_hpa}; pressure_shape={pressure.shape}; "
+        f"temperature_shape={temperature.shape}; dewpoint_shape={dewpoint.shape}; "
+        f"pressure_head={pressure[:5].tolist()}; pressure_tail={pressure[-5:].tolist()}"
+    )
 
     def height_at_pressure(pressure_quantity):
         try:
