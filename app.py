@@ -819,6 +819,170 @@ def extract_grid_for_valid_time(model: str, field: str, valid_time: str, stride:
     }
 
 
+NCEI_INDEX_URL = "https://www.ncei.noaa.gov/pub/data/swdi/stormevents/csvfiles/"
+NCEI_CACHE = {}
+
+
+def load_ncei_storm_events(year: int):
+    cached = NCEI_CACHE.get(year)
+    if cached and time.monotonic() - cached["timestamp"] < 86400:
+        return cached["events"], cached["source_url"]
+
+    request = Request(NCEI_INDEX_URL, headers={"User-Agent": "SkyCommand severe-weather research/1.0"})
+    with urlopen(request, timeout=30) as response:
+        index_html = response.read().decode("utf-8", errors="replace")
+
+    pattern = re.compile(
+        rf'href="(StormEvents_details-ftp_v1\.0_d{year}_c(\d{{8}})\.csv\.gz)"',
+        re.IGNORECASE,
+    )
+    matches = pattern.findall(index_html)
+    if not matches:
+        raise HTTPException(404, f"NCEI Storm Events details file for {year} was not found.")
+    filename = max(matches, key=lambda item: item[1])[0]
+    source_url = NCEI_INDEX_URL + filename
+
+    request = Request(source_url, headers={"User-Agent": "SkyCommand severe-weather research/1.0"})
+    with urlopen(request, timeout=120) as response:
+        compressed = response.read()
+
+    required_columns = {
+        "EVENT_ID", "EVENT_TYPE", "BEGIN_DATE_TIME", "END_DATE_TIME",
+        "BEGIN_LAT", "BEGIN_LON", "MAGNITUDE", "MAGNITUDE_TYPE",
+        "TOR_F_SCALE", "STATE", "CZ_NAME", "CZ_TIMEZONE",
+    }
+    with gzip.GzipFile(fileobj=BytesIO(compressed)) as stream:
+        frame = pd.read_csv(
+            stream,
+            low_memory=False,
+            usecols=lambda column: str(column).strip().upper().lstrip("\ufeff") in required_columns,
+            dtype={"EVENT_ID": "string"},
+        )
+    frame.columns = [str(column).strip().upper().lstrip("\ufeff") for column in frame.columns]
+    missing = required_columns.difference(frame.columns)
+    if missing:
+        raise HTTPException(502, f"NCEI file is missing required columns: {sorted(missing)}")
+
+    frame = frame[frame["EVENT_TYPE"].astype(str).str.lower().isin(
+        {"tornado", "hail", "thunderstorm wind"}
+    )]
+    events = []
+
+    def parse_local_time(value):
+        parsed = pd.to_datetime(value, errors="coerce")
+        if pd.isna(parsed):
+            return None
+        return parsed.to_pydatetime().replace(tzinfo=None)
+
+    def timezone_offset(value):
+        match = re.search(r"([A-Z]{2,5})\\s*([+-]\\d+(?:\\.\\d+)?)", str(value).upper())
+        if not match:
+            return None
+        return float(match.group(2))
+
+    for row in frame.to_dict("records"):
+        event_id = str(row.get("EVENT_ID", "")).strip()
+        if not event_id or event_id.lower() == "nan":
+            continue
+        local_time = parse_local_time(row.get("BEGIN_DATE_TIME"))
+        offset = timezone_offset(row.get("CZ_TIMEZONE"))
+        if local_time is None or offset is None:
+            continue
+        begin_utc = (local_time - timedelta(hours=offset)).replace(tzinfo=timezone.utc)
+
+        try:
+            latitude = float(row.get("BEGIN_LAT"))
+            longitude = float(row.get("BEGIN_LON"))
+        except (TypeError, ValueError):
+            continue
+        if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+            continue
+
+        raw_type = str(row.get("EVENT_TYPE", "")).strip().lower()
+        magnitude = None
+        magnitude_unit = ""
+        notes = f"NCEI Storm Events {year}; event {event_id}"
+
+        if raw_type == "tornado":
+            event_type = "tornado"
+            scale = str(row.get("TOR_F_SCALE", "")).strip().upper()
+            scale_match = re.search(r"EF([0-5])", scale)
+            if scale_match:
+                magnitude = float(scale_match.group(1))
+                magnitude_unit = "EF"
+                notes += f"; {scale}"
+            else:
+                notes += "; tornado rating not supplied"
+        elif raw_type == "hail":
+            event_type = "hail"
+            try:
+                magnitude = float(row.get("MAGNITUDE"))
+            except (TypeError, ValueError):
+                continue
+            if not pd.notna(magnitude) or magnitude < 0:
+                continue
+            magnitude_unit = "in"
+            notes += f"; hail {magnitude:.2f} in"
+        else:
+            event_type = "wind"
+            try:
+                knots = float(row.get("MAGNITUDE"))
+            except (TypeError, ValueError):
+                continue
+            if not pd.notna(knots) or knots <= 0:
+                continue
+            magnitude = knots * 1.150779448
+            magnitude_unit = "mph"
+            notes += f"; thunderstorm wind {knots:.1f} kt ({magnitude:.1f} mph)"
+
+        events.append({
+            "source": "NCEI",
+            "source_report_id": event_id,
+            "event_type": event_type,
+            "begin_time": begin_utc.isoformat().replace("+00:00", "Z"),
+            "latitude": latitude,
+            "longitude": longitude,
+            "magnitude": magnitude,
+            "magnitude_unit": magnitude_unit,
+            "state": str(row.get("STATE", "")).strip() or None,
+            "county": str(row.get("CZ_NAME", "")).strip() or None,
+            "quality_status": "reviewed",
+            "notes": notes,
+        })
+
+    NCEI_CACHE[year] = {"timestamp": time.monotonic(), "events": events, "source_url": source_url}
+    return events, source_url
+
+
+@app.get("/ncei-events")
+def get_ncei_events(
+    year: int = Query(..., ge=1996, le=2026),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(500, ge=1, le=500),
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+):
+    authorize(x_api_key)
+    try:
+        events, source_url = load_ncei_storm_events(year)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(502, f"NCEI Storm Events download failed: {str(exc)[:180]}")
+    page = events[offset:offset + limit]
+    return {
+        "year": year,
+        "source": "NOAA NCEI Storm Events Database",
+        "source_url": source_url,
+        "total_events": len(events),
+        "offset": offset,
+        "limit": limit,
+        "has_more": offset + limit < len(events),
+        "items": page,
+        "retrieved_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        "note": "NCEI event times were converted from local standard time using each record's CZ_TIMEZONE offset. Wind magnitudes were converted from knots to mph. These are reviewed positive event reports, not negative/no-event labels.",
+    }
+
+
 @app.get("/field-valid-time")
 def get_field_for_valid_time(
     model: str = Query("gfs"),
