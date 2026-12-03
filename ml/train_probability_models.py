@@ -44,11 +44,17 @@ FEATURES = [
     "model_agreement",
     "refs_prob_cape_gt1000",
     "refs_prob_cape_gt2000",
+    "refs_prob_cape_gt3000",
     "refs_prob_cin_lt50",
     "refs_prob_srh03_gt200",
+    "refs_prob_srh03_gt400",
     "refs_prob_uphl_gt75",
+    "refs_prob_uphl_gt150",
     "refs_prob_refc_gt40",
+    "refs_prob_refc_gt50",
     "refs_prob_wind10_gt20_6",
+    "refs_prob_wind10_gt25_7",
+    "refs_prob_wind10_gt30_9",
     "refs_prob_vwsh06_gt20_6",
 ]
 
