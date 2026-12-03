@@ -371,7 +371,12 @@ def decode_field_dataset(h, pattern: str, field: str):
 def cached_inventory(model: str, cycle_iso: str, hour: int, group: str):
     cycle = parse_cycle(cycle_iso)
     h = make_model(model, cycle, hour, group)
-    return inventory_text(h)
+    messages = inventory_text(h)
+    # Herbie can expose an IDX inventory before the matching GRIB2 object has
+    # finished publishing. Do not advertise a cycle as usable without the data file.
+    if messages and not getattr(h, "grib", None):
+        return tuple()
+    return messages
 
 
 def field_is_present(messages, field: str, model: str | None = None) -> bool:
@@ -434,7 +439,10 @@ def discover_latest_cycle(model: str):
             continue
         try:
             inventories = model_inventory(model, cycle, 1 if model == "refs" else 0)
-            if any(inventories.values()):
+            # Use a real surface field as the cycle-ready sentinel. A pressure
+            # IDX alone must not make a cycle look live when its surface GRIB
+            # file (used by the grid smoke test and common diagnostics) is absent.
+            if field_is_present(inventories.get("sfc", tuple()), "t2m", model):
                 return cycle, inventories, None
         except Exception as exc:
             last_error = str(exc)[:180]
