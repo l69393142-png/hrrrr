@@ -6,6 +6,9 @@ import re
 import time
 from datetime import datetime, timedelta, timezone
 from functools import lru_cache
+from io import BytesIO
+import gzip
+from urllib.request import Request, urlopen
 from typing import Literal
 
 import numpy as np
