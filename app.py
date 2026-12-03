@@ -638,7 +638,7 @@ def root():
         "version": VERSION,
         "status": "online",
         "models": list(MODEL_CONFIG),
-        "endpoints": ["/status", "/model-status", "/probability-status", "/health", "/catalog", "/field", "/point-consensus", "/forecast-consensus", "/sounding"],
+        "endpoints": ["/status", "/model-status", "/probability-status", "/health", "/catalog", "/field", "/field-valid-time", "/point-consensus", "/forecast-consensus", "/sounding"],
     }
 
 
