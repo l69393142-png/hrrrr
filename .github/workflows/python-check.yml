@@ -37,6 +37,8 @@ jobs:
         run: python scripts/inspect_refs_prob_inventory.py
       - name: Decode a real field from HRRR RAP RRFS REFS GFS and IFS
         run: python scripts/live_model_field_smoke.py
+      - name: Calculate live HRRR GFS and IFS soundings
+        run: python scripts/live_sounding_smoke.py
       - name: Smoke test deployed model-status endpoint
         run: |
           python - <<'PY'
