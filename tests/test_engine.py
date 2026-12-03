@@ -108,6 +108,8 @@ def test_forecast_hour_intervals_for_all_model_families():
     assert forecast_hour_is_supported("rrfs", 6)
     assert not forecast_hour_is_supported("rrfs", 7)
     assert forecast_hour_is_supported("refs", 1)
+    assert not forecast_hour_is_supported("refs", 0)
+    assert forecast_hour_is_supported("refs", 3)
     assert forecast_hour_is_supported("gfs", 120)
     assert forecast_hour_is_supported("gfs", 123)
     assert forecast_hour_is_supported("gfs", 246)
