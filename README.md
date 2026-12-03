@@ -67,8 +67,9 @@ The repository contains these Base44 CLI function definitions:
 - `base44/functions/get-hrrr-field/entry.ts`
 - `base44/functions/get-model-consensus/entry.ts`
 
-They use Base44's authenticated request context and read secrets server-side.
-Configure these Base44 secrets:
+They use Base44's Deno HTTP-handler runtime and read secrets from server-side
+environment variables. They are intentionally limited to public NOAA weather
+data; the Render API token never reaches the browser. Configure these Base44 secrets:
 
 - `HRRR_BRIDGE_URL` = `https://hrrrr.onrender.com`
 - `SKYCOMMAND_API_TOKEN` = the private token matching Render
@@ -79,11 +80,30 @@ Deploy the functions from a linked Base44 project with:
 npx base44 functions deploy
 ```
 
+The repository must first be linked to the actual Base44 app and authenticated
+with the Base44 CLI. This Render/GitHub connection does not itself grant access
+to a Base44 app or its CLI credentials.
+
 Frontend calls should use the Base44 SDK function invocation, not call Render
-directly. Example function names are `get-hrrr-status`, `get-hrrr-field`, and
-`get-model-consensus`. The field function accepts `model`, `field`, `cycle`,
-`hour`, and `stride` query parameters. The consensus function accepts a JSON
-body with `field`, `latitude`, `longitude`, and model `runs`.
+directly. Function names are `get-hrrr-status`, `get-hrrr-field`, and
+`get-model-consensus`. Example:
+
+```ts
+import { base44 } from "@/api/base44Client";
+
+const status = await base44.functions.invoke("get-hrrr-status");
+const grid = await base44.functions.invoke("get-hrrr-field", {
+  model: "rrfs",
+  field: "sbcape",
+  cycle: "2026-12-03T00:00:00Z",
+  hour: 3,
+  stride: 8
+});
+```
+
+The field function accepts `model`, `field`, `cycle`, `hour`, and `stride`.
+The consensus function accepts a JSON body with `field`, `latitude`,
+`longitude`, and model `runs`.
 
 ## Probability-model research scaffold
 
