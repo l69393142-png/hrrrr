@@ -1,8 +1,8 @@
-name: Hourly model refresh
+name: Six-hour model and probability refresh
 
 on:
   schedule:
-    - cron: "17 * * * *"
+    - cron: "17 */6 * * *"
   workflow_dispatch:
 
 permissions:
@@ -17,5 +17,5 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Check latest published model cycles
+      - name: Check latest published model cycles and probability-model status
         run: python scripts/refresh_model_status.py
