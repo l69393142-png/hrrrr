@@ -17,6 +17,7 @@ import xarray as xr
 import metpy.calc as mpcalc
 from metpy.units import units
 from fastapi import FastAPI, Header, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 from herbie import Herbie
 from stormlab_sim import SimulationRequest, run_simulation, scenario_catalog
@@ -25,6 +26,16 @@ app = FastAPI(
     title="SkyCommand Multi-Model Weather Engine",
     version="3.0.0",
     description="Authenticated six-model severe-weather guidance API with native GRIB2 extraction and multi-model consensus."
+)
+
+# Public CORS is needed for the read-only, synthetic StormLab game endpoints.
+# Existing model endpoints still enforce X-API-Key authentication.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST"],
+    allow_headers=["*"],
 )
 
 SERVICE = "skycommand-model-engine"
