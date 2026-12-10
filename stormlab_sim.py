@@ -176,7 +176,7 @@ def run_simulation(request: SimulationRequest) -> dict:
         "boundaries": {
             "cold_front": [{"longitude": float(cold_front[y, 0]), "latitude": float(lat[y, 0])} for y in range(h)],
             "warm_front": [{"longitude": float(lon[0, x]), "latitude": float(warm_front_lat[0, x])} for x in range(w)],
-            "dryline": [{"longitude": float(dryline_lon[y, 0]), "latitude": float(lat[y, 0])} for y in range(h)],
+            "dryline": [{"longitude": float(dryline_lon), "latitude": float(lat[y, 0])} for y in range(h)],
             "surface_low": {"longitude": low_lon, "latitude": low_lat, "pressure_hpa_game": round(1008 - 3 * cfg["lift"], 1)},
         },
         "storms": storms,
