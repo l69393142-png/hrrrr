@@ -149,6 +149,15 @@ def run_simulation(request: SimulationRequest) -> dict:
                     reflectivity[yy, xx] = max(reflectivity[yy, xx], float(np.clip(echo, 5, 75)))
                     rotation[yy, xx] = max(rotation[yy, xx], float(storm["rotation_game_index"] * math.exp(-dist)))
 
+    products = []
+    peak_srh = float(np.max(srh))
+    peak_shear = float(np.max(shear))
+    if storms and float(np.max(cape)) > 700 and peak_shear > 15:
+        products.append({"kind": "WATCH", "title": "Tornado watch (game)" if peak_srh > 200 else "Severe thunderstorm watch (game)", "reason": "Instability, deep-layer shear, and convective initiation overlap in the simulated environment."})
+    if any(storm["mode"] == "supercell" and storm["rotation_game_index"] > 55 and storm["reflectivity_dbz"] > 48 for storm in storms):
+        products.append({"kind": "MCD", "title": "Mesoscale discussion (game)", "reason": "A simulated rotating storm is sustained in a favorable local environment."})
+    if any(storm["reflectivity_dbz"] > 60 and storm["rotation_game_index"] > 75 for storm in storms):
+        products.append({"kind": "WARNING", "title": "Severe storm warning (game)", "reason": "A simulated storm crossed the game reflectivity and rotation thresholds."})
     def grid(a, digits=1):
         return np.round(a, digits).tolist()
 
@@ -180,6 +189,7 @@ def run_simulation(request: SimulationRequest) -> dict:
             "surface_low": {"longitude": low_lon, "latitude": low_lat, "pressure_hpa_game": round(1008 - 3 * cfg["lift"], 1)},
         },
         "storms": storms,
+        "products": products,
         "diagnostic_notes": {
             "cape": "Synthetic game CAPE; spatially tied to moisture, heating, and warm-sector position.",
             "cin": "Synthetic cap; stronger lift can erode it.",
