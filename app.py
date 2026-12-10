@@ -19,6 +19,7 @@ from metpy.units import units
 from fastapi import FastAPI, Header, HTTPException, Query
 from pydantic import BaseModel, Field
 from herbie import Herbie
+from stormlab_sim import SimulationRequest, run_simulation, scenario_catalog
 
 app = FastAPI(
     title="SkyCommand Multi-Model Weather Engine",
@@ -2108,3 +2109,15 @@ def point_consensus(
         "guidance_classification": "experimental model consensus only; not a calibrated severe-weather probability",
     }
 
+
+
+@app.get("/sim/scenarios")
+def sim_scenarios():
+    """List synthetic StormLab scenario presets. No live data is used."""
+    return scenario_catalog()
+
+
+@app.post("/sim/run")
+def sim_run(request: SimulationRequest):
+    """Run one environment-driven synthetic weather-game timestep."""
+    return run_simulation(request)
